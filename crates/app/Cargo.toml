@@ -1,0 +1,11 @@
+[package]
+name = "gridcalm-app"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bevy.workspace = true
+
+[features]
+default = []
+dev = ["bevy/dynamic_linking"]
