@@ -478,7 +478,7 @@ dev = ["bevy/dynamic_linking"]   # CHỈ bật khi dev; release build không b�
 - **Property test (`proptest`, khuyến khích):** chuỗi thao tác ngẫu nhiên → bất biến màu/bitboard luôn đúng; tập dòng bị xoá bằng đúng tập hàng/cột đầy trước khi xoá; điểm không bao giờ giảm. **Mô phỏng headless (nice-to-have):** bot chơi hàng nghìn ván bằng core thuần để cân bằng spawner.
 - **Test tầng app:** giữ mỏng; ưu tiên tách logic thuần (geom, mapping input → intent) ra core để test không cần Bevy. Có thể thêm 1 smoke test Bevy `MinimalPlugins` cho `CorePlugin` nếu rẻ.
 - **QA thủ công (checklist mỗi phase):** DPI 100/125/150/200%; cửa sổ 16:9, 16:10, 21:9, cửa sổ nhỏ; 60/144 Hz; touchpad (click-to-place) không cần kéo; kéo lố mép; phím tắt; alt-tab khi đang phát nhạc; fullscreen toggle; save khi chạy từ thư mục chỉ đọc; khởi động lại vẫn còn high score/settings.
-- **CI (khi có git remote):** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test -p gridcalm-core` (+ `--workspace` nếu thời gian build chấp nhận được).
+- **CI (GitHub Actions, `windows-latest`):** `cargo fmt --all --check`, `cargo clippy -p gridcalm-core --all-targets -- -D warnings`, `cargo test -p gridcalm-core`, `cargo build -p gridcalm-app`; clippy toàn workspace chạy local hoặc khi CI đủ nhanh.
 
 ### 3.16 Đóng gói Windows
 
