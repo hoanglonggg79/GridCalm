@@ -30,7 +30,12 @@ impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<UiClick>().add_systems(
             Update,
-            (sfx_on_place, sfx_on_clear, sfx_on_game_over, sfx_on_ui_click),
+            (
+                sfx_on_place,
+                sfx_on_clear,
+                sfx_on_game_over,
+                sfx_on_ui_click,
+            ),
         );
     }
 }
