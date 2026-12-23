@@ -46,5 +46,8 @@ jobs:
       - name: Test core
         run: cargo test -p gridcalm-core
 
+      - name: Test app units (i18n/layout thuần, không mở cửa sổ)
+        run: cargo test -p gridcalm-app
+
       - name: Build app
         run: cargo build -p gridcalm-app
