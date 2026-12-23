@@ -14,6 +14,7 @@ mod core_bridge;
 mod ghost;
 mod i18n;
 mod input;
+mod menu_art;
 mod persistence;
 mod theme;
 mod tray;
@@ -131,6 +132,7 @@ fn setup(
     mut commands: Commands,
     mut fonts: ResMut<Assets<Font>>,
     mut audio_assets: ResMut<Assets<AudioSource>>,
+    mut images: ResMut<Assets<Image>>,
     loc: Res<Localization>,
 ) {
     // Camera 2D với canvas ảo AutoMin 1080×1350 (DESIGN §3.6): Bevy tự scale
@@ -156,6 +158,9 @@ fn setup(
     tray::spawn_tray(&mut commands);
     ghost::spawn_ghost_pools(&mut commands);
     audio::load_sfx(&mut commands, &mut audio_assets);
+    let (menu_grad, menu_art) = menu_art::load_menu_assets(&mut images);
     vfx::spawn_vfx_pools(&mut commands, bold.clone());
-    ui::spawn_hud(&mut commands, &loc, regular, bold);
+    ui::spawn_hud(&mut commands, &loc, regular, bold, &menu_grad, &menu_art);
+    commands.insert_resource(menu_grad);
+    commands.insert_resource(menu_art);
 }

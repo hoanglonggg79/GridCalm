@@ -17,6 +17,19 @@ hint = "Kéo khối thả vào bàn · hoặc nhấn 1/2/3 rồi click để đ�
 [menu]
 play = "Chơi ngay"
 hint = "Nhấn Enter hoặc click nút Chơi"
+subtitle = "XẾP KHỐI THƯ GIÃN · CLASSIC"
+classic = "Classic"
+setting = "Setting"
+exit = "Exit"
+
+[settings]
+title = "CÀI ĐẶT"
+volume = "Âm lượng"
+shake = "Rung màn hình"
+fullscreen = "Toàn màn hình"
+on = "Bật"
+off = "Tắt"
+close = "Đóng"
 
 [pause]
 title = "Tạm dừng"
