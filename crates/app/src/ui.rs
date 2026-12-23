@@ -5,6 +5,7 @@
 //! theo canvas `AutoMin` như mọi sprite khác (§3.6).
 
 use crate::AppState;
+use crate::audio::UiClick;
 use crate::core_bridge::{ComboUpdated, GameOverEv, RestartIntent, ScoreChanged, SessionRes};
 use crate::i18n::Localization;
 use crate::persistence::ScoresRes;
@@ -306,11 +307,13 @@ pub fn spawn_hud(
 fn handle_menu_input(
     keys: Res<ButtonInput<KeyCode>>,
     mut mouse: MessageReader<MouseButtonInput>,
+    mut click_w: MessageWriter<UiClick>,
     camera: Option<Single<(&Camera, &GlobalTransform)>>,
     window: Single<&Window>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
+        click_w.write(UiClick);
         next_state.set(AppState::Playing);
         return;
     }
@@ -320,6 +323,7 @@ fn handle_menu_input(
             let Some(pos) = pos else { continue };
             let d = (pos - MENU_PLAY_CENTER).abs();
             if d.x <= MENU_PLAY_SIZE.x * 0.5 && d.y <= MENU_PLAY_SIZE.y * 0.5 {
+                click_w.write(UiClick);
                 next_state.set(AppState::Playing);
                 return;
             }

@@ -49,6 +49,9 @@ fn default_language() -> String {
 fn default_theme() -> String {
     "default".to_string()
 }
+fn default_screen_shake() -> bool {
+    true
+}
 
 /// Cài đặt của game (`settings.json`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,6 +70,8 @@ pub struct Settings {
     pub language: String,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_screen_shake")]
+    pub screen_shake: bool,
 }
 
 impl Default for Settings {
@@ -79,6 +84,7 @@ impl Default for Settings {
             window_height: default_window_height(),
             language: default_language(),
             theme: default_theme(),
+            screen_shake: default_screen_shake(),
         }
     }
 }
@@ -394,5 +400,6 @@ mod tests {
         assert_eq!(settings.volume, 0.25);
         assert_eq!(settings.window_width, 900.0);
         assert_eq!(settings.language, "vi");
+        assert!(settings.screen_shake);
     }
 }

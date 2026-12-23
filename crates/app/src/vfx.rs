@@ -9,9 +9,11 @@
 //! `time.delta_secs()` (không dùng `FixedUpdate`) để mượt như nhau trên
 //! 60/144/240 Hz.
 
+use crate::AppState;
 use crate::board::BoardCell;
 use crate::core_bridge::{LinesCleared, PiecePlaced, RestartIntent};
 use crate::i18n::Localization;
+use crate::persistence::SettingsRes;
 use crate::theme;
 use bevy::prelude::*;
 use bevy::text::Font;
@@ -89,20 +91,20 @@ impl Plugin for VfxPlugin {
         app.init_resource::<BoardPopTimers>()
             .init_resource::<CameraShake>()
             .init_resource::<VfxCursors>()
+            .add_systems(Update, handle_vfx_messages)
             .add_systems(
                 Update,
                 (
-                    handle_vfx_messages,
-                    (
-                        update_board_pop,
-                        update_flash_cells,
-                        update_particles,
-                        update_float_texts,
-                        update_camera_shake,
-                    ),
+                    update_board_pop,
+                    update_flash_cells,
+                    update_particles,
+                    update_float_texts,
+                    update_camera_shake,
                 )
-                    .chain(),
-            );
+                    .after(handle_vfx_messages)
+                    .run_if(not(in_state(AppState::Paused))),
+            )
+            .add_systems(OnEnter(AppState::Paused), reset_camera_offset);
     }
 }
 
@@ -181,6 +183,7 @@ fn next_ring_index(cursor: &mut usize, len: usize) -> usize {
 
 fn handle_vfx_messages(
     loc: Res<Localization>,
+    settings: Res<SettingsRes>,
     mut placed_msgs: MessageReader<PiecePlaced>,
     mut cleared_msgs: MessageReader<LinesCleared>,
     mut restart_msgs: MessageReader<RestartIntent>,
@@ -227,7 +230,8 @@ fn handle_vfx_messages(
         let count = msg.0.placed_count as usize;
         for &(x, y) in &msg.0.placed[..count.min(9)] {
             let idx = (y as usize) * 8 + x as usize;
-            if idx < 64 {
+            // Không cho ô vừa bị xoá ngay trên cùng nước đi bị nảy nền trống.
+            if idx < 64 && msg.0.cells_cleared & (1u64 << idx) == 0 {
                 pop_timers.0[idx] = POP_DURATION;
             }
         }
@@ -253,18 +257,20 @@ fn handle_vfx_messages(
             }
         }
 
-        // 2) Rung camera nhẹ tỷ lệ theo số dòng xoá.
-        let new_intensity = (3.5 + line_count as f32 * 2.5).min(13.0);
-        if new_intensity >= shake.intensity || shake.timer <= 0.0 {
-            shake.intensity = new_intensity;
-            shake.duration = (0.14 + line_count as f32 * 0.02).min(0.22);
-            shake.timer = shake.duration;
+        // 2) Rung camera nhẹ tỷ lệ theo số dòng xoá (tôn trọng cài đặt tắt rung).
+        if settings.0.screen_shake {
+            let new_intensity = (3.5 + line_count as f32 * 2.5).min(13.0);
+            if new_intensity >= shake.intensity || shake.timer <= 0.0 {
+                shake.intensity = new_intensity;
+                shake.duration = (0.14 + line_count as f32 * 0.02).min(0.22);
+                shake.timer = shake.duration;
+            }
         }
 
-        // 3) Phát hạt mảnh vỡ từ các ô vừa xoá (tái sử dụng pool cố định).
+        // 3) Phát hạt mảnh vỡ từ các ô vừa xoá (tái sử dụng pool cố định, lookup O(1)).
         let cleared_count = mask.count_ones().max(1);
         let per_cell = if cleared_count <= 16 { 5 } else { 3 };
-        let mut spawn_list: Vec<(usize, Vec2)> = Vec::new();
+        let mut origins: [Option<Vec2>; PARTICLE_POOL] = [None; PARTICLE_POOL];
         let mut sum_pos = Vec2::ZERO;
         let mut pos_count = 0.0f32;
         for y in 0..8u8 {
@@ -275,14 +281,14 @@ fn handle_vfx_messages(
                     pos_count += 1.0;
                     for _ in 0..per_cell {
                         let slot = next_ring_index(&mut cursors.particle, PARTICLE_POOL);
-                        spawn_list.push((slot, center));
+                        origins[slot] = Some(center);
                     }
                 }
             }
         }
 
         for (mut p, mut sprite, mut tf, mut vis) in &mut particles {
-            if let Some(&(_, origin)) = spawn_list.iter().find(|&&(slot, _)| slot == p.index) {
+            if let Some(origin) = origins[p.index] {
                 let angle = cursors.next_f32() * std::f32::consts::TAU;
                 let speed = 130.0 + cursors.next_f32() * 230.0;
                 p.vel = Vec2::new(angle.cos() * speed, angle.sin() * speed + 70.0);
@@ -461,6 +467,14 @@ fn update_camera_shake(
     for mut tf in &mut camera {
         tf.translation.x = ox;
         tf.translation.y = oy;
+    }
+}
+
+/// Đưa camera về tâm khi tạm dừng để không bị kẹt lệch nếu pause giữa lúc rung.
+fn reset_camera_offset(mut camera: Query<&mut Transform, With<Camera2d>>) {
+    for mut tf in &mut camera {
+        tf.translation.x = 0.0;
+        tf.translation.y = 0.0;
     }
 }
 

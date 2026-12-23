@@ -7,6 +7,7 @@
 //! `PlaceIntent` khi [`crate::ghost::drop_candidate`] nói vị trí đặt được.
 
 use crate::AppState;
+use crate::audio::UiClick;
 use crate::core_bridge::{PlaceIntent, RestartIntent, SessionRes};
 use crate::ghost::drop_candidate;
 use crate::persistence::SettingsRes;
@@ -71,6 +72,7 @@ fn handle_input(
     keys: Res<ButtonInput<KeyCode>>,
     mut mouse: MessageReader<MouseButtonInput>,
     mut place_w: MessageWriter<PlaceIntent>,
+    mut click_w: MessageWriter<UiClick>,
     session: Res<SessionRes>,
     mut held: ResMut<HeldPiece>,
     mut cursor: ResMut<CursorWorld>,
@@ -102,6 +104,7 @@ fn handle_input(
             return;
         }
         if keys.just_pressed(KeyCode::Escape) {
+            click_w.write(UiClick);
             next_state.set(AppState::Paused);
             return;
         }
@@ -109,6 +112,7 @@ fn handle_input(
 
     // Pause bằng P khi đang Idle.
     if held.0.is_none() && keys.just_pressed(KeyCode::KeyP) {
+        click_w.write(UiClick);
         next_state.set(AppState::Paused);
         return;
     }
@@ -197,9 +201,11 @@ fn handle_focus_lost(
 /// Ở `Paused`: Esc/P chơi tiếp (§3.7). Input gameplay không chạy ở trạng thái này.
 fn handle_resume_keys(
     keys: Res<ButtonInput<KeyCode>>,
+    mut click_w: MessageWriter<UiClick>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyP) {
+        click_w.write(UiClick);
         next_state.set(AppState::Playing);
     }
 }

@@ -10,6 +10,10 @@ use crate::persistence::SettingsRes;
 use bevy::audio::{AudioPlayer, AudioSource, PlaybackSettings, Volume};
 use bevy::prelude::*;
 
+/// Message phát âm click UI (bấm nút Chơi, tạm dừng / chơi tiếp).
+#[derive(Message, Clone, Copy, Debug)]
+pub struct UiClick;
+
 /// Handle các SFX đã tổng hợp một lần lúc khởi động.
 #[derive(Resource, Clone)]
 pub struct SfxAssets {
@@ -17,30 +21,39 @@ pub struct SfxAssets {
     pub clear: Handle<AudioSource>,
     pub combo: Handle<AudioSource>,
     pub gameover: Handle<AudioSource>,
+    pub click: Handle<AudioSource>,
 }
 
 pub struct AudioPlugin;
 
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (sfx_on_place, sfx_on_clear, sfx_on_game_over));
+        app.add_message::<UiClick>().add_systems(
+            Update,
+            (sfx_on_place, sfx_on_clear, sfx_on_game_over, sfx_on_ui_click),
+        );
     }
 }
 
 /// Tổng hợp toàn bộ SFX placeholder vào `Assets<AudioSource>` (gọi từ `main::setup`).
 pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
+    const SR: u32 = 44_100;
+    const DT: f32 = 1.0 / SR as f32;
+
+    let mut place_phase = 0.0f32;
     let place = assets.add(AudioSource {
-        bytes: synthesize_wav(44_100, 0.065, |t, dur| {
+        bytes: synthesize_wav(SR, 0.065, |t, dur| {
             let p = t / dur;
             let freq = 230.0 - 95.0 * p;
+            place_phase += std::f32::consts::TAU * freq * DT;
             let env = (1.0 - p).powi(2) * (t / 0.004).min(1.0);
-            (std::f32::consts::TAU * freq * t).sin() * env * 0.42
+            place_phase.sin() * env * 0.42
         })
         .into(),
     });
 
     let clear = assets.add(AudioSource {
-        bytes: synthesize_wav(44_100, 0.19, |t, dur| {
+        bytes: synthesize_wav(SR, 0.19, |t, dur| {
             let p = t / dur;
             let env = (1.0 - p).powi(2) * (t / 0.006).min(1.0);
             let a = (std::f32::consts::TAU * 523.25 * t).sin();
@@ -51,7 +64,7 @@ pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
     });
 
     let combo = assets.add(AudioSource {
-        bytes: synthesize_wav(44_100, 0.24, |t, dur| {
+        bytes: synthesize_wav(SR, 0.24, |t, dur| {
             let p = t / dur;
             let env = (1.0 - p).powi(2) * (t / 0.005).min(1.0);
             let base = (std::f32::consts::TAU * 659.25 * t).sin();
@@ -61,12 +74,23 @@ pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
         .into(),
     });
 
+    let mut gameover_phase = 0.0f32;
     let gameover = assets.add(AudioSource {
-        bytes: synthesize_wav(44_100, 0.42, |t, dur| {
+        bytes: synthesize_wav(SR, 0.42, |t, dur| {
             let p = t / dur;
             let env = (1.0 - p).powi(2) * (t / 0.01).min(1.0);
             let freq = if p < 0.45 { 330.0 } else { 246.94 };
-            (std::f32::consts::TAU * freq * t).sin() * env * 0.32
+            gameover_phase += std::f32::consts::TAU * freq * DT;
+            gameover_phase.sin() * env * 0.32
+        })
+        .into(),
+    });
+
+    let click = assets.add(AudioSource {
+        bytes: synthesize_wav(SR, 0.035, |t, dur| {
+            let p = t / dur;
+            let env = (1.0 - p).powi(2) * (t / 0.002).min(1.0);
+            (std::f32::consts::TAU * 780.0 * t).sin() * env * 0.24
         })
         .into(),
     });
@@ -76,6 +100,7 @@ pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
         clear,
         combo,
         gameover,
+        click,
     });
 }
 
@@ -145,6 +170,18 @@ fn sfx_on_game_over(
             settings.0.volume * 0.9,
             1.0,
         );
+    }
+}
+
+fn sfx_on_ui_click(
+    mut commands: Commands,
+    sfx: Option<Res<SfxAssets>>,
+    settings: Res<SettingsRes>,
+    mut msgs: MessageReader<UiClick>,
+) {
+    let Some(sfx) = sfx else { return };
+    if msgs.read().count() > 0 {
+        spawn_sfx(&mut commands, sfx.click.clone(), settings.0.volume, 1.0);
     }
 }
 
