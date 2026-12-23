@@ -484,6 +484,7 @@ dev = ["bevy/dynamic_linking"]   # CHỈ bật khi dev; release build không b�
 ### 3.16 Đóng gói Windows
 
 - `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` ở `main.rs` để release không hiện console; icon `.exe` qua `winresource` (`build.rs`), icon cửa sổ/taskbar set lúc runtime.
+- Mặc định backend render trên Windows là **DirectX 12** (`Backends::DX12`, vẫn tôn trọng `WGPU_BACKEND` nếu người dùng tự đặt) để tránh crash driver Vulkan `igvk64.dll` trên các máy Intel HD/UHD đời cũ (D-025).
 - Release: asset nhúng (hoặc `assets/` cạnh `.exe` nếu chưa nhúng), không còn phụ thuộc `bevy_dylib`. Đóng gói zip portable `GridCalm-v0.1.0-win-x64.zip` (khuyến nghị v1); installer (Inno Setup/WiX) tuỳ chọn (Q12).
 - **Test trên máy Windows sạch** không cài Rust/VS: giải nén → chạy → chơi → kiểm tra save trong `%APPDATA%\GridCalm\`. SmartScreen/AV có thể cảnh báo exe chưa ký ("Unknown publisher") — ghi chú trong README, code signing tính sau.
 
@@ -571,6 +572,7 @@ Chỉ **Q12** (kênh phát hành, đóng gói, code signing) ảnh hưởng tớ
 | D-022 | 2026-12-22 | Pin **Bevy 0.20.1** (stable mới nhất), feature tối thiểu `2d`, `ui`, `audio`, `wav`; Rust 1.100.0 stable | Q2 / Phase 0 — workspace `gridcalm-core` + `gridcalm-app` dựng xong, cửa sổ trống chạy được; `serde`/`serde_json` thêm lại ở Phase 3 | **Chốt** |
 | D-023 | 2026-12-23 | Phase 2: chọn **Be Vietnam Pro** (Regular + Bold, OFL trong `assets/fonts/`, đã kiểm chứng bao phủ đủ U+1EA0–U+1EF9); nhúng font bằng `include_bytes!` ngay từ Phase 2 (sớm hơn mốc Phase 5 của §3.14) để exe chạy mọi thư mục; giao tiếp gameplay dùng **Message** (`MessageReader/Writer`, tên gọi mới của Bevy 0.20 thay Event); `i18n.rs` dùng parser tập con TOML tự viết thay crate `toml` cho tới khi thêm dependency ở Phase 3 | Phase 2 vertical slice — app tự chứa, không phụ thuộc đường dẫn `assets/`; API Bevy 0.20.1 là nguồn chuẩn khi code (xem source/examples bản đã pin) | **Chốt** |
 | D-024 | 2026-12-23 | **Nghiêm cấm emoji Unicode trong mọi UI** (nút/menu/HUD/overlay/floating text, kể cả chuỗi `vi.toml`); biểu tượng chỉ dùng **SVG pack nhúng local** (vd Lucide Icons, kèm LICENSE vào `assets/icons/`) hoặc **tự thiết kế bằng code** (procedural sprite/mesh trong `theme.rs`). Glyph typographic thường (`×`, `·`) được phép nếu thuộc vùng phủ của font nhúng | Emoji không nằm trong Be Vietnam Pro ⇒ ô vuông/trống, render lệch theo máy và phá nét sắc DPI; SVG/procedural nhất quán, chuyên nghiệp, kiểm chứng được (§3.14) | **Chốt** |
+| D-025 | 2026-12-23 | Trên Windows, `RenderPlugin` mặc định dùng **`Backends::DX12`** (vẫn ưu tiên `Backends::from_env()` / `WGPU_BACKEND` nếu người dùng tự đặt) | Tránh crash `0xc0000005` trong `igvk64.dll` trên máy Intel HD Graphics 620 driver cũ (30.0.101.3111) khi `wgpu` mặc định khởi tạo Vulkan; bản release ẩn console nên người chơi sẽ thấy app tắt im re (§3.16) | **Chốt** |
 
 ---
 

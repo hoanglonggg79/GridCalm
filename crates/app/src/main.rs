@@ -24,6 +24,10 @@ use audio::AudioPlugin;
 use bevy::audio::AudioSource;
 use bevy::camera::{Projection, ScalingMode};
 use bevy::prelude::*;
+use bevy::render::{
+    RenderPlugin,
+    settings::{Backends, RenderCreation, WgpuSettings},
+};
 use bevy::text::Font;
 use bevy::window::{Window, WindowPlugin, WindowResizeConstraints};
 use board::BoardPlugin;
@@ -73,21 +77,40 @@ fn main() {
             scores,
             new_best: false,
         })
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title,
-                mode: window_mode,
-                resolution: resolution.into(),
-                resize_constraints: WindowResizeConstraints {
-                    min_width: 640.0,
-                    min_height: 720.0,
-                    max_width: f32::INFINITY,
-                    max_height: f32::INFINITY,
-                },
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title,
+                        mode: window_mode,
+                        resolution: resolution.into(),
+                        resize_constraints: WindowResizeConstraints {
+                            min_width: 640.0,
+                            min_height: 720.0,
+                            max_width: f32::INFINITY,
+                            max_height: f32::INFINITY,
+                        },
+                        ..default()
+                    }),
+                    ..default()
+                })
+                // Trên Windows mặc định DX12 để tránh crash `igvk64.dll` trên
+                // driver Intel HD/UHD đời cũ khi wgpu chọn Vulkan; vẫn tôn
+                // trọng biến môi trường `WGPU_BACKEND` nếu người dùng tự đặt.
+                .set(RenderPlugin {
+                    render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+                        backends: Some(Backends::from_env().unwrap_or(
+                            if cfg!(target_os = "windows") {
+                                Backends::DX12
+                            } else {
+                                Backends::all()
+                            },
+                        )),
+                        ..default()
+                    })),
+                    ..default()
+                }),
+        )
         .init_state::<AppState>()
         .add_plugins((
             CorePlugin,
