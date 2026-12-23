@@ -284,7 +284,7 @@ pub fn spawn_hud(
                 },
                 TextLayout::justify(Justify::Center),
                 TextColor(theme::BG),
-                Transform::from_translation(Vec3::ZERO.extend(1.0)),
+                Transform::from_translation(Vec3::new(0.0, 0.0, 1.0)),
             ));
         });
         parent.spawn((
