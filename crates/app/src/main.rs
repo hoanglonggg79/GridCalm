@@ -1,10 +1,12 @@
-//! GridCalm — tầng Bevy (Phase 4: game juice).
+//! GridCalm — tầng Bevy (Phase 5: polish & đóng gói Windows).
 //!
 //! Luật chơi nằm trọn trong `gridcalm-core`; app này chỉ chuyển ý định người
 //! chơi thành lời gọi core và vẽ lại theo `GameSession` / `MoveOutcome`
 //! (DESIGN §3.1, §3.5). Mọi spawn ban đầu (bàn, tray, ghost, VFX, HUD) diễn ra
 //! trong một hệ thống Startup duy nhất [`setup`] để thứ tự khởi tạo tất định:
 //! font được nạp + đăng ký trước, rồi các plugin mới spawn hình của chúng.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
 mod board;
