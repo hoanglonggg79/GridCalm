@@ -1,7 +1,7 @@
 # GridCalm — Tài liệu thiết kế & chuẩn kỹ thuật
 
-> **Trạng thái:** Draft v0.2 — Phase 1 hoàn tất: `gridcalm-core` gồm grid/shapes/piece/session/geom đủ hợp đồng + 44 unit test xanh; spawner/scoring mới ở mức tạm tối thiểu, làm đầy đủ ở Phase 3 (Bevy 0.20.1, Rust 1.100.0); đã chốt Q1–Q6 ngày 2026-12-22 (Phụ lục A)
-> **Ngày tạo:** 2026-12-22 · **Cập nhật:** 2026-12-22 · **Nền tảng:** Windows PC · chuột + bàn phím
+> **Trạng thái:** Draft v0.3 — Phase 2 hoàn tất: vertical slice chơi được trong `gridcalm-app` (Board/Tray/DragDrop/Ghost + HUD/overlay qua `t(key)`, font Be Vietnam Pro đủ glyph tiếng Việt); spawner/scoring đầy đủ + Menu/high-score/save làm ở Phase 3 (Bevy 0.20.1, Rust 1.100.0); đã chốt Q1–Q6 ngày 2026-12-22 (Phụ lục A)
+> **Ngày tạo:** 2026-12-22 · **Cập nhật:** 2026-12-23 · **Nền tảng:** Windows PC · chuột + bàn phím
 > **Stack:** Rust + Bevy (2D) · workspace `gridcalm-core` (thuần Rust) + `gridcalm-app` (Bevy)
 > **Phạm vi v1:** GridCalm · chỉ Classic, không Undo, UI tiếng Việt (D-015, D-017…D-019)
 
@@ -568,6 +568,7 @@ Chỉ **Q12** (kênh phát hành, đóng gói, code signing) ảnh hưởng tớ
 | D-020 | 2026-12-22 | Khối màu phẳng + bo góc procedural; SFX placeholder tổng hợp bằng code → thay dần asset CC0/tự làm trong `assets/sounds/` | Q6 | **Chốt** |
 | D-021 | 2026-12-22 | v1 dùng một palette mặc định; theme Dark/Light/Cozy để sau v1 | Giữ v1 gọn | Đề xuất (mặc định) |
 | D-022 | 2026-12-22 | Pin **Bevy 0.20.1** (stable mới nhất), feature tối thiểu `2d`, `ui`, `audio`, `wav`; Rust 1.100.0 stable | Q2 / Phase 0 — workspace `gridcalm-core` + `gridcalm-app` dựng xong, cửa sổ trống chạy được; `serde`/`serde_json` thêm lại ở Phase 3 | **Chốt** |
+| D-023 | 2026-12-23 | Phase 2: chọn **Be Vietnam Pro** (Regular + Bold, OFL trong `assets/fonts/`, đã kiểm chứng bao phủ đủ U+1EA0–U+1EF9); nhúng font bằng `include_bytes!` ngay từ Phase 2 (sớm hơn mốc Phase 5 của §3.14) để exe chạy mọi thư mục; giao tiếp gameplay dùng **Message** (`MessageReader/Writer`, tên gọi mới của Bevy 0.20 thay Event); `i18n.rs` dùng parser tập con TOML tự viết thay crate `toml` cho tới khi thêm dependency ở Phase 3 | Phase 2 vertical slice — app tự chứa, không phụ thuộc đường dẫn `assets/`; API Bevy 0.20.1 là nguồn chuẩn khi code (xem source/examples bản đã pin) | **Chốt** |
 
 ---
 

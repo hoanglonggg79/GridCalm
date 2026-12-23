@@ -1,0 +1,27 @@
+# GridCalm — chuỗi UI tiếng Việt (DESIGN §3.17, D-019)
+# Khoá phẳng khi nạp: "section.key". Mọi chuỗi hiển thị phải qua t(key) / t_fmt(...), không hard-code.
+
+[meta]
+name = "Tiếng Việt"
+code = "vi"
+
+[game]
+title = "GRIDCALM"
+
+[hud]
+score = "ĐIỂM {score}"
+combo = "COMBO ×{combo}"
+hint = "Kéo khối thả vào bàn · hoặc nhấn 1/2/3 rồi click để đặt · Esc: huỷ / tạm dừng"
+
+[pause]
+title = "Tạm dừng"
+hint = "Nhấn Esc hoặc P để chơi tiếp"
+
+[gameover]
+title = "Hết nước đi!"
+score = "Điểm của bạn: {score}"
+restart = "Nhấn R để chơi lại"
+
+[fonttest]
+# Chuỗi kiểm tra glyph tiếng Việt theo DESIGN §3.14 — không hiển thị, chỉ để test bao phủ font.
+sample = "Đặt khối, xoá dòng, kỷ lục, thử thách, ẮẰẲẴẶ ỐỒỔỖỘ ỰỨỬỮỰ"

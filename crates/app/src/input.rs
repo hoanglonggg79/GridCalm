@@ -1,0 +1,207 @@
+//! `DragDropPlugin` — chuột + bàn phím → ý định đặt mảnh (DESIGN §3.7).
+//!
+//! Trạng thái cầm: `Idle → Held → (đặt | về Idle)`. Hai kiểu thao tác của §3.7
+//! cùng tồn tại: kéo-thả (thả ở chỗ hợp lệ thì đặt, thả sai thì trả mảnh) và
+//! click-to-pick (click không kéo → mảnh dính con trỏ tới click kế tiếp).
+//! Plugin này không bao giờ ghi trực tiếp vào `GameSession` — chỉ phát
+//! `PlaceIntent` khi [`crate::ghost::drop_candidate`] nói vị trí đặt được.
+
+use crate::AppState;
+use crate::core_bridge::{PlaceIntent, RestartIntent, SessionRes};
+use crate::ghost::drop_candidate;
+use crate::theme;
+use bevy::input::{ButtonState, mouse::MouseButtonInput};
+use bevy::prelude::*;
+
+/// Đang cầm mảnh nào, neo theo đơn vị ô (`anchor` = điểm cầm trong bbox mảnh).
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub slot: usize,
+    pub anchor: (f32, f32),
+    /// Vị trí con trỏ (thế giới) lúc nhấn — để phân biệt click thuần với kéo.
+    pub press_pos: Vec2,
+    pub moved: bool,
+    /// Click-to-pick đã khoá (hoặc nhặt bằng phím 1/2/3): click kế tiếp đặt mảnh.
+    pub click_locked: bool,
+}
+
+/// Mảnh đang cầm (`None` = `Idle`). Đọc bởi ghost/board/tray để đồng bộ hình.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct HeldPiece(pub Option<Held>);
+
+/// Vị trí con trỏ gần nhất theo toạ độ thế giới — nguồn chung cho ghost/input.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct CursorWorld(pub Option<Vec2>);
+
+/// Ngưỡng kéo (world units ≈ pixel logic ở canvas tối thiểu) để tính là "đã kéo" (§3.7).
+const DRAG_THRESHOLD: f32 = 6.0;
+
+pub struct DragDropPlugin;
+
+impl Plugin for DragDropPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<HeldPiece>()
+            .init_resource::<CursorWorld>()
+            .add_systems(Update, handle_input.run_if(in_state(AppState::Playing)))
+            .add_systems(
+                Update,
+                handle_resume_keys.run_if(in_state(AppState::Paused)),
+            )
+            .add_systems(Update, handle_global_keys);
+    }
+}
+
+/// Cập nhật `CursorWorld` từ cửa sổ + camera (`viewport_to_world_2d` trả `Result` ở Bevy 0.20).
+fn cursor_world(
+    camera: Option<Single<(&Camera, &GlobalTransform)>>,
+    window: Single<&Window>,
+) -> Option<Vec2> {
+    let (camera, transform) = *camera?;
+    let pos = window.cursor_position()?;
+    camera.viewport_to_world_2d(transform, pos).ok()
+}
+
+fn handle_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut mouse: MessageReader<MouseButtonInput>,
+    mut place_w: MessageWriter<PlaceIntent>,
+    session: Res<SessionRes>,
+    mut held: ResMut<HeldPiece>,
+    mut cursor: ResMut<CursorWorld>,
+    camera: Option<Single<(&Camera, &GlobalTransform)>>,
+    window: Single<&Window>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    cursor.0 = cursor_world(camera, window);
+    let world = cursor.0;
+    // Đọc hết message chuột vào buffer cục bộ: `read()` tiêu thụ message, nên
+    // phải thu thập trước rồi dùng chung cho cả phần huỷ lẫn phần kéo-thả.
+    let mouse_events: Vec<MouseButtonInput> = mouse.read().cloned().collect();
+
+    // Đang kéo thì chuột đã di chuyển qua ngưỡng chưa? (§3.7 click-thuần vs kéo)
+    if let (Some(h), Some(pos)) = (held.0.as_mut(), world) {
+        if !h.click_locked && pos.distance(h.press_pos) > DRAG_THRESHOLD {
+            h.moved = true;
+        }
+    }
+
+    // Huỷ bằng Esc/chuột phải ưu tiên trước pause (§3.7 xung đột phím).
+    let cancel = keys.just_pressed(KeyCode::Escape)
+        || mouse_events
+            .iter()
+            .any(|m| m.button == MouseButton::Right && m.state == ButtonState::Pressed);
+    if cancel {
+        if held.0.is_some() {
+            held.0 = None;
+            return;
+        }
+        if keys.just_pressed(KeyCode::Escape) {
+            next_state.set(AppState::Paused);
+            return;
+        }
+    }
+
+    // Pause bằng P khi đang Idle.
+    if held.0.is_none() && keys.just_pressed(KeyCode::KeyP) {
+        next_state.set(AppState::Paused);
+        return;
+    }
+
+    // Nhặt mảnh bằng phím 1/2/3: anchor = tâm bbox (§3.7), coi như click-locked.
+    if held.0.is_none() {
+        if let Some(pos) = world {
+            for (i, code) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
+                .into_iter()
+                .enumerate()
+            {
+                if keys.just_pressed(code) {
+                    if let Some(piece) = session.0.tray().get(i) {
+                        let s = piece.shape();
+                        held.0 = Some(Held {
+                            slot: i,
+                            anchor: ((s.w as f32 - 1.0) * 0.5, (s.h as f32 - 1.0) * 0.5),
+                            press_pos: pos,
+                            moved: false,
+                            click_locked: true,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    for event in &mouse_events {
+        let Some(pos) = world else { continue };
+        match (event.button, event.state) {
+            (MouseButton::Left, ButtonState::Pressed) => {
+                if held.0.is_none() {
+                    // Nhấn lên mảnh trong tray → cầm với anchor theo ô đã bấm.
+                    if let Some((slot, anchor)) = theme::tray_hit(pos, session.0.tray().slots()) {
+                        held.0 = Some(Held {
+                            slot,
+                            anchor,
+                            press_pos: pos,
+                            moved: false,
+                            click_locked: false,
+                        });
+                    }
+                }
+            }
+            (MouseButton::Left, ButtonState::Released) => {
+                let Some(h) = held.0.clone() else { continue };
+                let candidate = drop_candidate(&session.0, &h, pos);
+                if h.click_locked {
+                    // Click-to-pick: hợp lệ → đặt; không hợp lệ → vẫn cầm.
+                    if let Some((x, y)) = candidate {
+                        place_w.write(PlaceIntent { slot: h.slot, x, y });
+                        held.0 = None;
+                    }
+                } else if !h.moved {
+                    // Click thuần chưa kéo → khoá click-to-pick, mảnh dính con trỏ.
+                    if let Some(h) = held.0.as_mut() {
+                        h.click_locked = true;
+                    }
+                } else {
+                    // Đang kéo: thả đúng chỗ đặt thì đặt, sai thì trả mảnh về tray.
+                    if let Some((x, y)) = candidate {
+                        place_w.write(PlaceIntent { slot: h.slot, x, y });
+                    }
+                    held.0 = None;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Ở `Paused`: Esc/P chơi tiếp (§3.7). Input gameplay không chạy ở trạng thái này.
+fn handle_resume_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyP) {
+        next_state.set(AppState::Playing);
+    }
+}
+
+/// Phím toàn cục: `F11` fullscreen (§3.6) và `R` chơi lại ở Game Over (§3.7).
+fn handle_global_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    state: Res<State<AppState>>,
+    mut window: Single<&mut Window>,
+    mut held: ResMut<HeldPiece>,
+    mut restart_w: MessageWriter<RestartIntent>,
+) {
+    if keys.just_pressed(KeyCode::F11) {
+        window.mode = match window.mode {
+            WindowMode::Windowed => {
+                WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current)
+            }
+            _ => WindowMode::Windowed,
+        };
+    }
+    if *state.get() == AppState::GameOver && keys.just_pressed(KeyCode::KeyR) {
+        held.0 = None;
+        restart_w.write(RestartIntent);
+    }
+}

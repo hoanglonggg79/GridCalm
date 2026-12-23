@@ -2881,6 +2881,7 @@ name = "gridcalm-app"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "gridcalm-core",
 ]
 
 [[package]]
