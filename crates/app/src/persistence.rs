@@ -1,0 +1,356 @@
+//! Lưu trữ (DESIGN §3.11): `settings.json` + `scores.json` tại
+//! `%APPDATA%\GridCalm\` (không ghi cạnh `.exe`), ghi atomic qua file `.tmp`,
+//! file hỏng thì đổi tên thành `.bak` + dùng mặc định — không bao giờ panic
+//! vì file save.
+//!
+//! `PersistencePlugin` nghe message gameplay: cập nhật kỷ lục trong RAM mỗi
+//! khi điểm vượt kỷ lục (`ScoreChanged`), ghi `scores.json` khi Game Over /
+//! thoát game. Ghi settings khi đổi fullscreen (`F11`, ở `input.rs`) và khi
+//! thoát game. Không ghi file mỗi frame.
+
+use crate::core_bridge::{GameOverEv, RestartIntent, ScoreChanged};
+use bevy::app::AppExit;
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// Thư mục dữ liệu của game: `%APPDATA%\GridCalm\` trên Windows.
+pub fn data_dir() -> PathBuf {
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        if !appdata.trim().is_empty() {
+            return PathBuf::from(appdata).join("GridCalm");
+        }
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        if !profile.trim().is_empty() {
+            return PathBuf::from(profile).join(".gridcalm");
+        }
+    }
+    PathBuf::from("GridCalm")
+}
+
+fn default_version() -> u32 {
+    1
+}
+fn default_volume() -> f32 {
+    1.0
+}
+fn default_window_width() -> f32 {
+    900.0
+}
+fn default_window_height() -> f32 {
+    1000.0
+}
+fn default_language() -> String {
+    "vi".to_string()
+}
+fn default_theme() -> String {
+    "default".to_string()
+}
+
+/// Cài đặt của game (`settings.json`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Settings {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default = "default_volume")]
+    pub volume: f32,
+    #[serde(default)]
+    pub fullscreen: bool,
+    #[serde(default = "default_window_width")]
+    pub window_width: f32,
+    #[serde(default = "default_window_height")]
+    pub window_height: f32,
+    #[serde(default = "default_language")]
+    pub language: String,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            version: default_version(),
+            volume: default_volume(),
+            fullscreen: false,
+            window_width: default_window_width(),
+            window_height: default_window_height(),
+            language: default_language(),
+            theme: default_theme(),
+        }
+    }
+}
+
+/// Thống kê tích luỹ qua các ván.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stats {
+    #[serde(default)]
+    pub games_played: u32,
+    #[serde(default)]
+    pub best_combo: u32,
+    #[serde(default)]
+    pub total_lines: u32,
+}
+
+/// Điểm số (`scores.json`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Scores {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub classic_best: u32,
+    #[serde(default)]
+    pub stats: Stats,
+}
+
+impl Default for Scores {
+    fn default() -> Self {
+        Self {
+            version: default_version(),
+            classic_best: 0,
+            stats: Stats::default(),
+        }
+    }
+}
+
+/// Settings đang sống trong app (nguồn cho cửa sổ lúc khởi động + F11).
+#[derive(Resource, Clone, Debug)]
+pub struct SettingsRes(pub Settings);
+
+/// Scores đang sống trong app; `new_best` = ván hiện tại đã vượt kỷ lục cũ
+/// (đã gồm cả cập nhật "live" trong RAM, ghi đĩa ở Game Over/thoát game).
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ScoresRes {
+    pub scores: Scores,
+    pub new_best: bool,
+}
+
+pub fn settings_path(dir: &Path) -> PathBuf {
+    dir.join("settings.json")
+}
+pub fn scores_path(dir: &Path) -> PathBuf {
+    dir.join("scores.json")
+}
+
+/// Đọc settings từ `dir`; thiếu file → mặc định; file hỏng → đổi tên `.bak`
+/// (giữ một bản) rồi dùng mặc định. Không panic.
+pub fn load_settings(dir: &Path) -> Settings {
+    load_json(&settings_path(dir)).unwrap_or_default()
+}
+
+/// Đọc scores từ `dir` với cùng quy tắc như [`load_settings`].
+pub fn load_scores(dir: &Path) -> Scores {
+    load_json(&scores_path(dir)).unwrap_or_default()
+}
+
+fn load_json<T>(path: &Path) -> Option<T>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    let content = std::fs::read_to_string(path).ok()?;
+    match serde_json::from_str::<T>(&content) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            backup_corrupt(path);
+            None
+        }
+    }
+}
+
+/// Đổi tên file hỏng thành `<file>.bak` (ghi đè bản `.bak` cũ nếu có).
+fn backup_corrupt(path: &Path) {
+    let bak = path.with_extension("bak");
+    let _ = std::fs::remove_file(&bak);
+    let _ = std::fs::rename(path, bak);
+}
+
+/// Ghi JSON atomic: ghi `<file>.tmp` trong cùng thư mục rồi rename đè file
+/// thật — crash giữa chừng không để lại file dở.
+fn save_json_atomic<T>(path: &Path, value: &T) -> std::io::Result<()>
+where
+    T: Serialize,
+{
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut tmp_name = path.as_os_str().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = PathBuf::from(tmp_name);
+    let content = serde_json::to_string_pretty(value)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    std::fs::write(&tmp, content)?;
+    std::fs::rename(&tmp, path)
+}
+
+pub fn save_settings(dir: &Path, settings: &Settings) -> std::io::Result<()> {
+    save_json_atomic(&settings_path(dir), settings)
+}
+
+pub fn save_scores(dir: &Path, scores: &Scores) -> std::io::Result<()> {
+    save_json_atomic(&scores_path(dir), scores)
+}
+
+pub struct PersistencePlugin;
+
+impl Plugin for PersistencePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<AppExit>().add_systems(
+            Update,
+            (
+                handle_score_changed,
+                handle_game_over,
+                handle_restart,
+                handle_app_exit,
+            ),
+        );
+    }
+}
+
+/// Kỷ lục trong RAM cập nhật ngay khi điểm vượt qua (chưa ghi đĩa).
+fn handle_score_changed(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<ScoreChanged>) {
+    for msg in msgs.read() {
+        if msg.score > scores.scores.classic_best {
+            // Ván đầu tiên ever (kỷ lục cũ = 0) thì mọi điểm đều là kỷ lục —
+            // không hiện "KỶ LỤC MỚI!" trong trường hợp đó.
+            if scores.scores.classic_best > 0 {
+                scores.new_best = true;
+            }
+            scores.scores.classic_best = msg.score;
+        }
+    }
+}
+
+/// Game Over: cộng thống kê ván rồi ghi `scores.json`.
+fn handle_game_over(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<GameOverEv>) {
+    let mut changed = false;
+    for msg in msgs.read() {
+        scores.scores.stats.games_played = scores.scores.stats.games_played.saturating_add(1);
+        scores.scores.stats.best_combo = scores.scores.stats.best_combo.max(msg.0.combo);
+        scores.scores.stats.total_lines = scores
+            .scores
+            .stats
+            .total_lines
+            .saturating_add(msg.0.lines.line_count());
+        changed = true;
+    }
+    if changed {
+        let _ = save_scores(&data_dir(), &scores.scores);
+    }
+}
+
+/// Ván mới: xoá cờ "kỷ lục mới" (kỷ lục đã lưu trong RAM giữ nguyên).
+fn handle_restart(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<RestartIntent>) {
+    if msgs.read().count() > 0 {
+        scores.new_best = false;
+    }
+}
+
+/// Thoát game: lưu settings (kèm kích thước/fullscreen hiện tại của cửa sổ)
+/// và scores lần cuối.
+fn handle_app_exit(
+    settings: Res<SettingsRes>,
+    scores: Res<ScoresRes>,
+    window: Query<&Window>,
+    mut msgs: MessageReader<AppExit>,
+) {
+    if msgs.read().count() == 0 {
+        return;
+    }
+    let dir = data_dir();
+    let mut current = settings.0.clone();
+    if let Ok(win) = window.single() {
+        current.fullscreen = win.mode != bevy::window::WindowMode::Windowed;
+        if !current.fullscreen && win.width() > 0.0 && win.height() > 0.0 {
+            current.window_width = win.width();
+            current.window_height = win.height();
+        }
+    }
+    let _ = save_settings(&dir, &current);
+    let _ = save_scores(&dir, &scores.scores);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("gridcalm-test-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("tạo thư mục test");
+        dir
+    }
+
+    #[test]
+    fn missing_files_yield_defaults() {
+        let dir = temp_dir("missing");
+        assert_eq!(load_settings(&dir), Settings::default());
+        assert_eq!(load_scores(&dir), Scores::default());
+        assert!(!settings_path(&dir).with_extension("bak").exists());
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let dir = temp_dir("settings");
+        let settings = Settings {
+            volume: 0.5,
+            fullscreen: true,
+            window_width: 1280.0,
+            window_height: 800.0,
+            ..Default::default()
+        };
+        save_settings(&dir, &settings).expect("ghi settings");
+        assert_eq!(load_settings(&dir), settings);
+        // Không còn file .tmp sót lại sau khi ghi atomic.
+        assert!(!settings_path(&dir).with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn scores_round_trip_and_overwrite() {
+        let dir = temp_dir("scores");
+        let mut scores = Scores {
+            classic_best: 1200,
+            stats: Stats {
+                games_played: 3,
+                best_combo: 5,
+                total_lines: 42,
+            },
+            ..Default::default()
+        };
+        save_scores(&dir, &scores).expect("ghi scores");
+        assert_eq!(load_scores(&dir), scores);
+
+        // Ghi lần hai đè lên file cũ (đường rename trên Windows).
+        scores.classic_best = 1500;
+        save_scores(&dir, &scores).expect("ghi đè scores");
+        assert_eq!(load_scores(&dir).classic_best, 1500);
+    }
+
+    #[test]
+    fn corrupt_file_becomes_bak_and_defaults() {
+        let dir = temp_dir("corrupt");
+        std::fs::write(scores_path(&dir), "{ không phải json").expect("ghi file hỏng");
+        assert_eq!(load_scores(&dir), Scores::default());
+        assert!(
+            scores_path(&dir).with_extension("bak").exists(),
+            "file hỏng được giữ lại dưới dạng .bak"
+        );
+        assert!(!scores_path(&dir).exists(), "file hỏng đã bị đổi tên đi");
+    }
+
+    #[test]
+    fn partial_json_fills_missing_fields_with_defaults() {
+        let dir = temp_dir("partial");
+        std::fs::write(scores_path(&dir), r#"{"classic_best": 777}"#)
+            .expect("ghi json thiếu field");
+        let scores = load_scores(&dir);
+        assert_eq!(scores.classic_best, 777);
+        assert_eq!(scores.version, 1);
+        assert_eq!(scores.stats.games_played, 0);
+
+        std::fs::write(settings_path(&dir), r#"{"volume": 0.25}"#).expect("ghi json thiếu field");
+        let settings = load_settings(&dir);
+        assert_eq!(settings.volume, 0.25);
+        assert_eq!(settings.window_width, 900.0);
+        assert_eq!(settings.language, "vi");
+    }
+}

@@ -9,6 +9,7 @@
 use crate::AppState;
 use crate::core_bridge::{PlaceIntent, RestartIntent, SessionRes};
 use crate::ghost::drop_candidate;
+use crate::persistence::SettingsRes;
 use crate::theme;
 use bevy::input::{ButtonState, mouse::MouseButtonInput};
 use bevy::prelude::*;
@@ -53,7 +54,8 @@ impl Plugin for DragDropPlugin {
 }
 
 /// Cập nhật `CursorWorld` từ cửa sổ + camera (`viewport_to_world_2d` trả `Result` ở Bevy 0.20).
-fn cursor_world(
+/// Dùng chung bởi `UiPlugin` cho hit-test nút Chơi ở Menu.
+pub fn cursor_world(
     camera: Option<Single<(&Camera, &GlobalTransform)>>,
     window: Single<&Window>,
 ) -> Option<Vec2> {
@@ -191,6 +193,7 @@ fn handle_global_keys(
     state: Res<State<AppState>>,
     mut window: Single<&mut Window>,
     mut held: ResMut<HeldPiece>,
+    mut settings: ResMut<SettingsRes>,
     mut restart_w: MessageWriter<RestartIntent>,
 ) {
     if keys.just_pressed(KeyCode::F11) {
@@ -200,6 +203,13 @@ fn handle_global_keys(
             }
             _ => WindowMode::Windowed,
         };
+        // Lưu trạng thái fullscreen ngay (sự kiện hiếm, không cần debounce).
+        settings.0.fullscreen = window.mode != WindowMode::Windowed;
+        if !settings.0.fullscreen && window.width() > 0.0 && window.height() > 0.0 {
+            settings.0.window_width = window.width();
+            settings.0.window_height = window.height();
+        }
+        let _ = crate::persistence::save_settings(&crate::persistence::data_dir(), &settings.0);
     }
     if *state.get() == AppState::GameOver && keys.just_pressed(KeyCode::KeyR) {
         held.0 = None;

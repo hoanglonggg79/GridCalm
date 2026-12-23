@@ -96,12 +96,16 @@ mod tests {
         for key in [
             "game.title",
             "hud.score",
+            "hud.best",
             "hud.combo",
             "hud.hint",
+            "menu.play",
+            "menu.hint",
             "pause.title",
             "pause.hint",
             "gameover.title",
             "gameover.score",
+            "gameover.newbest",
             "gameover.restart",
         ] {
             assert_ne!(

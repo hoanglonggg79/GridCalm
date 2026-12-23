@@ -62,7 +62,7 @@ pub struct GameSession {
 impl GameSession {
     pub fn new(seed: u64) -> Self {
         let mut spawner = Spawner::new(seed);
-        let batch = spawner.next_batch();
+        let batch = spawner.next_batch(0, 0);
         let mut tray = Tray::new();
         for (slot, piece) in batch.into_iter().enumerate() {
             tray.set(slot, Some(piece));
@@ -189,7 +189,7 @@ impl GameSession {
         self.score += points_placed + points_cleared;
 
         let tray_refilled = if self.tray.is_empty() {
-            let batch = self.spawner.next_batch();
+            let batch = self.spawner.next_batch(self.grid.occupied(), self.score);
             for (i, p) in batch.into_iter().enumerate() {
                 self.tray.set(i, Some(p));
             }

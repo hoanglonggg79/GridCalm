@@ -7,9 +7,16 @@
 use crate::AppState;
 use crate::core_bridge::{ComboUpdated, GameOverEv, RestartIntent, ScoreChanged, SessionRes};
 use crate::i18n::Localization;
+use crate::persistence::ScoresRes;
 use crate::theme;
+use bevy::input::{ButtonState, mouse::MouseButtonInput};
 use bevy::prelude::*;
 use bevy::text::Font;
+
+/// Tâm nút Chơi trên màn Menu (thế giới logic) — dùng cho cả vẽ lẫn hit-test.
+pub const MENU_PLAY_CENTER: Vec2 = Vec2::new(0.0, -60.0);
+/// Kích thước nút Chơi.
+pub const MENU_PLAY_SIZE: Vec2 = Vec2::new(360.0, 100.0);
 
 #[derive(Component)]
 pub struct ScoreText;
@@ -19,6 +26,15 @@ pub struct ComboText;
 
 #[derive(Component)]
 pub struct GameOverScoreText;
+
+#[derive(Component)]
+pub struct BestText;
+
+#[derive(Component)]
+pub struct NewBestText;
+
+#[derive(Component)]
+pub struct MenuOverlay;
 
 #[derive(Component)]
 pub struct PauseOverlay;
@@ -36,7 +52,8 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (handle_hud_messages, sync_overlays));
+        app.add_systems(Update, (handle_hud_messages, sync_overlays))
+            .add_systems(Update, handle_menu_input.run_if(in_state(AppState::Menu)));
     }
 }
 
@@ -86,6 +103,15 @@ pub fn spawn_hud(
         Vec3::new(0.0, 560.0, 4.0),
     );
     score.insert(ScoreText);
+    let mut best = text_entity(
+        commands,
+        regular.clone(),
+        loc.t_fmt("hud.best", &[("best", "0")]),
+        28.0,
+        theme::TEXT_DIM,
+        Vec3::new(360.0, 560.0, 4.0),
+    );
+    best.insert(BestText);
     let mut combo = text_entity(
         commands,
         bold.clone(),
@@ -179,6 +205,33 @@ pub fn spawn_hud(
             Transform::from_translation(Vec3::new(0.0, 10.0, 1.0)),
         ));
         score.insert(GameOverScoreText);
+        // Không gắn GameOverOverlay: visibility của nó do `scores.new_best`
+        // quản lý riêng (cha Game Over đã ẩn/hiện theo state).
+        let mut newbest = parent.spawn((
+            Text2d::new(loc.t("gameover.newbest")),
+            TextFont {
+                font: bold.clone().into(),
+                font_size: FontSize::Px(36.0),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            TextColor(theme::ACCENT),
+            Transform::from_translation(Vec3::new(0.0, 45.0, 1.0)),
+        ));
+        newbest.insert(NewBestText).insert(Visibility::Hidden);
+        let mut best = parent.spawn((
+            GameOverOverlay,
+            Text2d::new(loc.t_fmt("hud.best", &[("best", "0")])),
+            TextFont {
+                font: regular.clone().into(),
+                font_size: FontSize::Px(30.0),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            TextColor(theme::TEXT_DIM),
+            Transform::from_translation(Vec3::new(0.0, -30.0, 1.0)),
+        ));
+        best.insert(BestText);
         parent.spawn((
             GameOverOverlay,
             Text2d::new(loc.t("gameover.restart")),
@@ -189,9 +242,89 @@ pub fn spawn_hud(
             },
             TextLayout::justify(Justify::Center),
             TextColor(theme::ACCENT),
-            Transform::from_translation(Vec3::new(0.0, -60.0, 1.0)),
+            Transform::from_translation(Vec3::new(0.0, -78.0, 1.0)),
         ));
     });
+
+    // Màn Menu chính (trạng thái mặc định lúc khởi động).
+    let mut panel = commands.spawn((
+        MenuOverlay,
+        OverlayPanel,
+        Sprite::from_color(
+            theme::BG,
+            Vec2::new(theme::CANVAS_MIN_WIDTH, theme::CANVAS_MIN_HEIGHT),
+        ),
+        Transform::from_translation(Vec3::new(0.0, 0.0, 9.0)),
+        Visibility::Hidden,
+    ));
+    panel.with_children(|parent| {
+        parent.spawn((
+            MenuOverlay,
+            Text2d::new(loc.t("game.title")),
+            TextFont {
+                font: bold.clone().into(),
+                font_size: FontSize::Px(72.0),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            TextColor(theme::TEXT_MAIN),
+            Transform::from_translation(Vec3::new(0.0, 180.0, 1.0)),
+        ));
+        let mut play = parent.spawn((
+            Sprite::from_color(theme::ACCENT, MENU_PLAY_SIZE),
+            Transform::from_translation(MENU_PLAY_CENTER.extend(1.0)),
+        ));
+        play.with_children(|b| {
+            b.spawn((
+                Text2d::new(loc.t("menu.play")),
+                TextFont {
+                    font: bold.clone().into(),
+                    font_size: FontSize::Px(40.0),
+                    ..default()
+                },
+                TextLayout::justify(Justify::Center),
+                TextColor(theme::BG),
+                Transform::from_translation(Vec3::ZERO.extend(1.0)),
+            ));
+        });
+        parent.spawn((
+            MenuOverlay,
+            Text2d::new(loc.t("menu.hint")),
+            TextFont {
+                font: regular.clone().into(),
+                font_size: FontSize::Px(26.0),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            TextColor(theme::TEXT_DIM),
+            Transform::from_translation(Vec3::new(0.0, -190.0, 1.0)),
+        ));
+    });
+}
+
+/// Menu: Enter/Space hoặc click nút Chơi để vào ván.
+fn handle_menu_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut mouse: MessageReader<MouseButtonInput>,
+    camera: Option<Single<(&Camera, &GlobalTransform)>>,
+    window: Single<&Window>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
+        next_state.set(AppState::Playing);
+        return;
+    }
+    let pos = crate::input::cursor_world(camera, window);
+    for event in mouse.read() {
+        if event.button == MouseButton::Left && event.state == ButtonState::Pressed {
+            let Some(pos) = pos else { continue };
+            let d = (pos - MENU_PLAY_CENTER).abs();
+            if d.x <= MENU_PLAY_SIZE.x * 0.5 && d.y <= MENU_PLAY_SIZE.y * 0.5 {
+                next_state.set(AppState::Playing);
+                return;
+            }
+        }
+    }
 }
 
 /// HUD chạy theo message gameplay từ `CorePlugin` (§3.5) thay vì poll
@@ -200,6 +333,7 @@ pub fn spawn_hud(
 /// combo cho ván mới. Giá trị khởi tạo (0) đã có sẵn lúc spawn.
 fn handle_hud_messages(
     session: Res<SessionRes>,
+    scores: Res<ScoresRes>,
     loc: Res<Localization>,
     mut restart_msgs: MessageReader<RestartIntent>,
     mut score_msgs: MessageReader<ScoreChanged>,
@@ -215,6 +349,15 @@ fn handle_hud_messages(
     >,
     mut combo: Query<(&mut Text2d, &mut Visibility), (With<ComboText>, Without<ScoreText>)>,
     mut over_score: Query<&mut Text2d, (With<GameOverScoreText>, Without<ScoreText>)>,
+    mut best: Query<
+        &mut Text2d,
+        (
+            With<BestText>,
+            Without<ScoreText>,
+            Without<GameOverScoreText>,
+            Without<ComboText>,
+        ),
+    >,
 ) {
     // Ván mới: điểm 0, ẩn combo (xử lý trước để điểm/combo của ván mới —
     // nếu có cùng frame — ghi đè sau).
@@ -257,14 +400,42 @@ fn handle_hud_messages(
             text.0 = over_text.clone();
         }
     }
+    // Kỷ lục hiển thị: giá trị lớn nhất giữa kỷ lục đã lưu và điểm ván hiện
+    // tại (kỷ lục trong RAM được `PersistencePlugin` cập nhật qua
+    // `ScoreChanged`; lấy max ở đây tránh phụ thuộc thứ tự hệ thống).
+    let shown_best = scores.scores.classic_best.max(session.0.score());
+    let best_text = loc.t_fmt("hud.best", &[("best", &shown_best.to_string())]);
+    for mut text in &mut best {
+        if text.0 != best_text {
+            text.0 = best_text.clone();
+        }
+    }
 }
 
 fn sync_overlays(
     state: Res<State<AppState>>,
+    scores: Res<ScoresRes>,
     camera: Query<&Camera>,
     mut panels: Query<&mut Sprite, With<OverlayPanel>>,
     mut pause: Query<&mut Visibility, (With<PauseOverlay>, Without<GameOverOverlay>)>,
     mut over: Query<&mut Visibility, (With<GameOverOverlay>, Without<PauseOverlay>)>,
+    mut menu: Query<
+        &mut Visibility,
+        (
+            With<MenuOverlay>,
+            Without<PauseOverlay>,
+            Without<GameOverOverlay>,
+        ),
+    >,
+    mut newbest: Query<
+        &mut Visibility,
+        (
+            With<NewBestText>,
+            Without<PauseOverlay>,
+            Without<GameOverOverlay>,
+            Without<MenuOverlay>,
+        ),
+    >,
 ) {
     // Phóng nền overlay theo viewport logic hiện tại (AutoMin có thể rộng
     // hơn 1080×1350 trên màn ngang) để phủ kín toàn bộ khung nhìn.
@@ -292,5 +463,22 @@ fn sync_overlays(
     };
     for mut vis in &mut over {
         *vis = over_vis;
+    }
+    let menu_vis = if *state.get() == AppState::Menu {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
+    for mut vis in &mut menu {
+        *vis = menu_vis;
+    }
+    // "KỶ LỤC MỚI!" chỉ hiện trên overlay Game Over khi ván vừa phá kỷ lục.
+    let newbest_vis = if scores.new_best {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
+    for mut vis in &mut newbest {
+        *vis = newbest_vis;
     }
 }

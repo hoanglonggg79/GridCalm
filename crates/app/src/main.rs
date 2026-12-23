@@ -11,6 +11,7 @@ mod core_bridge;
 mod ghost;
 mod i18n;
 mod input;
+mod persistence;
 mod theme;
 mod tray;
 mod ui;
@@ -24,13 +25,15 @@ use core_bridge::CorePlugin;
 use ghost::GhostPlugin;
 use i18n::Localization;
 use input::DragDropPlugin;
+use persistence::{PersistencePlugin, ScoresRes, SettingsRes};
 use tray::TrayPlugin;
 use ui::UiPlugin;
 
-/// Trạng thái cấp cao của app (DESIGN §3.5 — `Menu`/`Loading` làm đầy đủ ở Phase 3).
+/// Trạng thái cấp cao của app (DESIGN §3.5).
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash, States)]
 pub enum AppState {
     #[default]
+    Menu,
     Playing,
     Paused,
     GameOver,
@@ -40,13 +43,34 @@ fn main() {
     let localization = Localization::new();
     let title = localization.t("game.title");
 
+    // Nạp settings/scores trước khi tạo cửa sổ để áp dụng fullscreen +
+    // kích thước đã lưu (DESIGN §3.11). File hỏng → mặc định (xem persistence).
+    let dir = persistence::data_dir();
+    let settings = persistence::load_settings(&dir);
+    let scores = persistence::load_scores(&dir);
+    let window_mode = if settings.fullscreen {
+        bevy::window::WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current)
+    } else {
+        bevy::window::WindowMode::Windowed
+    };
+    let resolution: (u32, u32) = (
+        settings.window_width.max(640.0) as u32,
+        settings.window_height.max(720.0) as u32,
+    );
+
     App::new()
         .insert_resource(ClearColor(theme::BG))
         .insert_resource(localization)
+        .insert_resource(SettingsRes(settings))
+        .insert_resource(ScoresRes {
+            scores,
+            new_best: false,
+        })
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title,
-                resolution: (900, 1000).into(),
+                mode: window_mode,
+                resolution: resolution.into(),
                 resize_constraints: WindowResizeConstraints {
                     min_width: 640.0,
                     min_height: 720.0,
@@ -60,6 +84,7 @@ fn main() {
         .init_state::<AppState>()
         .add_plugins((
             CorePlugin,
+            PersistencePlugin,
             BoardPlugin,
             TrayPlugin,
             DragDropPlugin,

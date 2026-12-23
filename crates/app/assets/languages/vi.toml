@@ -10,8 +10,13 @@ title = "GRIDCALM"
 
 [hud]
 score = "ĐIỂM {score}"
+best = "Kỷ lục {best}"
 combo = "COMBO ×{combo}"
 hint = "Kéo khối thả vào bàn · hoặc nhấn 1/2/3 rồi click để đặt · Esc: huỷ / tạm dừng"
+
+[menu]
+play = "Chơi ngay"
+hint = "Nhấn Enter hoặc click nút Chơi"
 
 [pause]
 title = "Tạm dừng"
@@ -20,6 +25,7 @@ hint = "Nhấn Esc hoặc P để chơi tiếp"
 [gameover]
 title = "Hết nước đi!"
 score = "Điểm của bạn: {score}"
+newbest = "KỶ LỤC MỚI!"
 restart = "Nhấn R để chơi lại"
 
 [fonttest]

@@ -1,6 +1,6 @@
 # GridCalm — Tài liệu thiết kế & chuẩn kỹ thuật
 
-> **Trạng thái:** Draft v0.3 — Phase 2 hoàn tất: vertical slice chơi được trong `gridcalm-app` (Board/Tray/DragDrop/Ghost + HUD/overlay qua `t(key)`, font Be Vietnam Pro đủ glyph tiếng Việt); spawner/scoring đầy đủ + Menu/high-score/save làm ở Phase 3 (Bevy 0.20.1, Rust 1.100.0); đã chốt Q1–Q6 ngày 2026-12-22 (Phụ lục A)
+> **Trạng thái:** Draft v0.3 — Phase 3 hoàn tất: spawner đầy đủ (weighted bag + luật batch + lookahead solvable + tier) trong `gridcalm-core`; Menu chính, HUD kỷ lục + "KỶ LỤC MỚI!", lưu settings/scores atomic vào `%APPDATA%\GridCalm\` (Bevy 0.20.1); game juice (VFX/SFX) làm ở Phase 4
 > **Ngày tạo:** 2026-12-22 · **Cập nhật:** 2026-12-23 · **Nền tảng:** Windows PC · chuột + bàn phím
 > **Stack:** Rust + Bevy (2D) · workspace `gridcalm-core` (thuần Rust) + `gridcalm-app` (Bevy)
 > **Phạm vi v1:** GridCalm · chỉ Classic, không Undo, UI tiếng Việt (D-015, D-017…D-019)

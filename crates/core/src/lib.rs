@@ -3,9 +3,9 @@
 //! Luật chơi, bàn cờ, spawner, scoring và session sống ở đây; tầng Bevy chỉ
 //! chuyển ý định người chơi thành lời gọi core và vẽ lại kết quả.
 //!
-//! Phase 1: `grid`/`shapes`/`piece`/`session`/`geom` hoàn chỉnh; `spawner`
-//! và `scoring` mới ở mức tạm tối thiểu cho `session.place()` (DESIGN §3.9,
-//! §2.4 sẽ được làm đầy đủ ở Phase 3).
+//! Phase 1: `grid`/`shapes`/`piece`/`session`/`geom` hoàn chỉnh.
+//! Phase 3: `spawner` đầy đủ (weighted bag + luật batch + lookahead solvable
+//! + tier, DESIGN §3.9) và `scoring` theo §2.4.
 
 pub mod geom;
 pub mod grid;
