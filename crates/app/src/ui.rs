@@ -755,7 +755,7 @@ fn animate_menu(
 ) {
     grad.elapsed += time.delta_secs();
     let pair = menu_art::sample_gradient_pair(grad.elapsed);
-    if let Some(img) = images.get_mut(&grad.image) {
+    if let Some(mut img) = images.get_mut(&grad.image) {
         if let Some(data) = img.data.as_mut() {
             menu_art::fill_gradient_bytes(data, pair);
         }
@@ -890,7 +890,10 @@ fn handle_menu_input(
             settings_open.0 = false;
             return;
         }
-        let pos = crate::input::cursor_world(camera, window.as_ref());
+        let pos = camera
+            .map(|c| *c)
+            .zip(window.cursor_position())
+            .and_then(|((cam, tf), p)| cam.viewport_to_world_2d(tf, p).ok());
         for event in mouse.read() {
             if event.button != MouseButton::Left || event.state != ButtonState::Pressed {
                 continue;
@@ -930,7 +933,10 @@ fn handle_menu_input(
         next_state.set(AppState::Playing);
         return;
     }
-    let pos = crate::input::cursor_world(camera, window.as_ref());
+    let pos = camera
+        .map(|c| *c)
+        .zip(window.cursor_position())
+        .and_then(|((cam, tf), p)| cam.viewport_to_world_2d(tf, p).ok());
     for event in mouse.read() {
         if event.button == MouseButton::Left && event.state == ButtonState::Pressed {
             let Some(pos) = pos else { continue };
