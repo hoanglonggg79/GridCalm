@@ -1,6 +1,6 @@
 # GridCalm — Tài liệu thiết kế & chuẩn kỹ thuật
 
-> **Trạng thái:** Draft v0.2 — Phase 0 hoàn tất (Bevy 0.20.1, Rust 1.100.0); đã chốt Q1–Q6 ngày 2026-12-22 (Phụ lục A)
+> **Trạng thái:** Draft v0.2 — Phase 1 hoàn tất: `gridcalm-core` gồm grid/shapes/piece/session/geom đủ hợp đồng + 44 unit test xanh; spawner/scoring mới ở mức tạm tối thiểu, làm đầy đủ ở Phase 3 (Bevy 0.20.1, Rust 1.100.0); đã chốt Q1–Q6 ngày 2026-12-22 (Phụ lục A)
 > **Ngày tạo:** 2026-12-22 · **Cập nhật:** 2026-12-22 · **Nền tảng:** Windows PC · chuột + bàn phím
 > **Stack:** Rust + Bevy (2D) · workspace `gridcalm-core` (thuần Rust) + `gridcalm-app` (Bevy)
 > **Phạm vi v1:** GridCalm · chỉ Classic, không Undo, UI tiếng Việt (D-015, D-017…D-019)
