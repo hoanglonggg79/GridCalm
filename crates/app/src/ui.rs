@@ -34,14 +34,14 @@ impl Plugin for UiPlugin {
     }
 }
 
-fn text_entity(
-    commands: &mut Commands,
+fn text_entity<'a>(
+    commands: &'a mut Commands,
     font: Handle<Font>,
     text: String,
     size: f32,
     color: Color,
     pos: Vec3,
-) -> EntityCommands<'_> {
+) -> EntityCommands<'a> {
     commands.spawn((
         Text2d::new(text),
         TextFont {

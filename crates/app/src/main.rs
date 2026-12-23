@@ -15,7 +15,7 @@ mod theme;
 mod tray;
 mod ui;
 
-use bevy::camera::Projection;
+use bevy::camera::{Projection, ScalingMode};
 use bevy::prelude::*;
 use bevy::text::Font;
 use bevy::window::{Window, WindowPlugin, WindowResizeConstraints};

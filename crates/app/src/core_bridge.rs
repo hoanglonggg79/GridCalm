@@ -70,9 +70,10 @@ impl Plugin for CorePlugin {
             .add_message::<GameOverEv>()
             .add_systems(
                 Update,
-                (handle_place_intent, handle_restart_intent)
-                    .run_if(in_state(AppState::Playing).or(in_state(AppState::GameOver))),
-            );
+                handle_place_intent.run_if(in_state(AppState::Playing)),
+            )
+            // Restart chỉ được phát ở Game Over — không gate theo state.
+            .add_systems(Update, handle_restart_intent);
     }
 }
 

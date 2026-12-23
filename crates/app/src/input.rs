@@ -12,6 +12,7 @@ use crate::ghost::drop_candidate;
 use crate::theme;
 use bevy::input::{ButtonState, mouse::MouseButtonInput};
 use bevy::prelude::*;
+use bevy::window::WindowMode;
 
 /// Đang cầm mảnh nào, neo theo đơn vị ô (`anchor` = điểm cầm trong bbox mảnh).
 #[derive(Clone, Debug)]
