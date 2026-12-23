@@ -41,11 +41,11 @@ pub struct ScoreChanged {
     pub score: u32,
 }
 
-#[derive(Message, Clone, Debug)]
-pub struct TrayRefilled(pub MoveOutcome);
+#[derive(Message, Clone, Copy, Debug)]
+pub struct TrayRefilled;
 
-#[derive(Message, Clone, Debug)]
-pub struct GameOverEv(pub MoveOutcome);
+#[derive(Message, Clone, Copy, Debug)]
+pub struct GameOverEv;
 
 fn random_seed() -> u64 {
     let nanos = SystemTime::now()
@@ -95,7 +95,7 @@ fn handle_place_intent(
         };
         let score = session.0.score();
         if outcome.tray_refilled {
-            refill_w.write(TrayRefilled(outcome.clone()));
+            refill_w.write(TrayRefilled);
         }
         if outcome.lines.line_count() > 0 {
             cleared_w.write(LinesCleared(outcome.clone()));
@@ -106,7 +106,7 @@ fn handle_place_intent(
         score_w.write(ScoreChanged { score });
         placed_w.write(PiecePlaced(outcome.clone()));
         if outcome.game_over {
-            over_w.write(GameOverEv(outcome));
+            over_w.write(GameOverEv);
             next_state.set(AppState::GameOver);
         }
     }

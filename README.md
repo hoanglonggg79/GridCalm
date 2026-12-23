@@ -71,5 +71,5 @@ Toàn bộ chuỗi hiển thị nằm trong [`crates/app/assets/languages/vi.tom
 
 - Mã nguồn GridCalm: xem [LICENSE](LICENSE).
 - Font **Be Vietnam Pro** (Regular + Bold): SIL Open Font License 1.1 (`crates/app/assets/fonts/OFL.txt`).
-- Biểu tượng `icon.ico`: tự tạo procedural theo palette game.
+- Biểu tượng `icon.ico`: chuyển đổi từ `grid.png` (16/32/48/64/128/256 px).
 - Âm thanh SFX: tự tổng hợp bằng code (WAV PCM 16-bit mono).
