@@ -107,6 +107,7 @@ mod tests {
             "gameover.score",
             "gameover.newbest",
             "gameover.restart",
+            "vfx.points",
         ] {
             assert_ne!(
                 loc.t(key),

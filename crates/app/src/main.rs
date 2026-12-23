@@ -1,11 +1,12 @@
-//! GridCalm — tầng Bevy (vertical slice, Phase 2).
+//! GridCalm — tầng Bevy (Phase 4: game juice).
 //!
 //! Luật chơi nằm trọn trong `gridcalm-core`; app này chỉ chuyển ý định người
 //! chơi thành lời gọi core và vẽ lại theo `GameSession` / `MoveOutcome`
-//! (DESIGN §3.1, §3.5). Mọi spawn ban đầu (bàn, tray, ghost, HUD) diễn ra
+//! (DESIGN §3.1, §3.5). Mọi spawn ban đầu (bàn, tray, ghost, VFX, HUD) diễn ra
 //! trong một hệ thống Startup duy nhất [`setup`] để thứ tự khởi tạo tất định:
 //! font được nạp + đăng ký trước, rồi các plugin mới spawn hình của chúng.
 
+mod audio;
 mod board;
 mod core_bridge;
 mod ghost;
@@ -15,7 +16,10 @@ mod persistence;
 mod theme;
 mod tray;
 mod ui;
+mod vfx;
 
+use audio::AudioPlugin;
+use bevy::audio::AudioSource;
 use bevy::camera::{Projection, ScalingMode};
 use bevy::prelude::*;
 use bevy::text::Font;
@@ -28,6 +32,7 @@ use input::DragDropPlugin;
 use persistence::{PersistencePlugin, ScoresRes, SettingsRes};
 use tray::TrayPlugin;
 use ui::UiPlugin;
+use vfx::VfxPlugin;
 
 /// Trạng thái cấp cao của app (DESIGN §3.5).
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq, Hash, States)]
@@ -89,13 +94,20 @@ fn main() {
             TrayPlugin,
             DragDropPlugin,
             GhostPlugin,
+            VfxPlugin,
+            AudioPlugin,
             UiPlugin,
         ))
         .add_systems(Startup, setup)
         .run();
 }
 
-fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, loc: Res<Localization>) {
+fn setup(
+    mut commands: Commands,
+    mut fonts: ResMut<Assets<Font>>,
+    mut audio_assets: ResMut<Assets<AudioSource>>,
+    loc: Res<Localization>,
+) {
     // Camera 2D với canvas ảo AutoMin 1080×1350 (DESIGN §3.6): Bevy tự scale
     // theo cửa sổ/logical pixel nên resize và DPI 125–200% không méo, không cắt.
     commands.spawn((
@@ -118,5 +130,7 @@ fn setup(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, loc: Res<Local
     board::spawn_board(&mut commands);
     tray::spawn_tray(&mut commands);
     ghost::spawn_ghost_pools(&mut commands);
+    audio::load_sfx(&mut commands, &mut audio_assets);
+    vfx::spawn_vfx_pools(&mut commands, bold.clone());
     ui::spawn_hud(&mut commands, &loc, regular, bold);
 }

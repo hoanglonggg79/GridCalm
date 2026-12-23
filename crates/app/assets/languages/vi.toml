@@ -28,6 +28,9 @@ score = "Điểm của bạn: {score}"
 newbest = "KỶ LỤC MỚI!"
 restart = "Nhấn R để chơi lại"
 
+[vfx]
+points = "+{points}"
+
 [fonttest]
 # Chuỗi kiểm tra glyph tiếng Việt theo DESIGN §3.14 — không hiển thị, chỉ để test bao phủ font.
 sample = "Đặt khối, xoá dòng, kỷ lục, thử thách, ẮẰẲẴẶ ỐỒỔỖỘ ỰỨỬỮỰ"

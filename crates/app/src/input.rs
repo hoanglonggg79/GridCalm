@@ -13,7 +13,7 @@ use crate::persistence::SettingsRes;
 use crate::theme;
 use bevy::input::{ButtonState, mouse::MouseButtonInput};
 use bevy::prelude::*;
-use bevy::window::WindowMode;
+use bevy::window::{WindowFocused, WindowMode};
 
 /// Đang cầm mảnh nào, neo theo đơn vị ô (`anchor` = điểm cầm trong bbox mảnh).
 #[derive(Clone, Debug)]
@@ -44,7 +44,10 @@ impl Plugin for DragDropPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HeldPiece>()
             .init_resource::<CursorWorld>()
-            .add_systems(Update, handle_input.run_if(in_state(AppState::Playing)))
+            .add_systems(
+                Update,
+                (handle_input, handle_focus_lost).run_if(in_state(AppState::Playing)),
+            )
             .add_systems(
                 Update,
                 handle_resume_keys.run_if(in_state(AppState::Paused)),
@@ -173,6 +176,20 @@ fn handle_input(
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Mất focus cửa sổ (alt-tab) khi đang chơi → tự tạm dừng (DESIGN §3.13).
+fn handle_focus_lost(
+    mut focus_msgs: MessageReader<WindowFocused>,
+    mut held: ResMut<HeldPiece>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    for msg in focus_msgs.read() {
+        if !msg.focused {
+            held.0 = None;
+            next_state.set(AppState::Paused);
         }
     }
 }
