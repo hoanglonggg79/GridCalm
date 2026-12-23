@@ -8,7 +8,7 @@
 //! thoát game. Ghi settings khi đổi fullscreen (`F11`, ở `input.rs`) và khi
 //! thoát game. Không ghi file mỗi frame.
 
-use crate::core_bridge::{GameOverEv, RestartIntent, ScoreChanged};
+use crate::core_bridge::{ComboUpdated, GameOverEv, LinesCleared, RestartIntent, ScoreChanged};
 use bevy::app::AppExit;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -29,8 +29,10 @@ pub fn data_dir() -> PathBuf {
     PathBuf::from("GridCalm")
 }
 
+const SAVE_VERSION: u32 = 1;
+
 fn default_version() -> u32 {
-    1
+    SAVE_VERSION
 }
 fn default_volume() -> f32 {
     1.0
@@ -135,31 +137,37 @@ pub fn scores_path(dir: &Path) -> PathBuf {
 /// Đọc settings từ `dir`; thiếu file → mặc định; file hỏng → đổi tên `.bak`
 /// (giữ một bản) rồi dùng mặc định. Không panic.
 pub fn load_settings(dir: &Path) -> Settings {
-    load_json(&settings_path(dir)).unwrap_or_default()
+    load_json(&settings_path(dir), |s: &Settings| {
+        s.version == SAVE_VERSION
+    })
+    .unwrap_or_default()
 }
 
 /// Đọc scores từ `dir` với cùng quy tắc như [`load_settings`].
 pub fn load_scores(dir: &Path) -> Scores {
-    load_json(&scores_path(dir)).unwrap_or_default()
+    load_json(&scores_path(dir), |s: &Scores| s.version == SAVE_VERSION).unwrap_or_default()
 }
 
-fn load_json<T>(path: &Path) -> Option<T>
+fn load_json<T, F>(path: &Path, valid_version: F) -> Option<T>
 where
     T: for<'de> Deserialize<'de>,
+    F: FnOnce(&T) -> bool,
 {
     let content = std::fs::read_to_string(path).ok()?;
     match serde_json::from_str::<T>(&content) {
-        Ok(value) => Some(value),
-        Err(_) => {
+        Ok(value) if valid_version(&value) => Some(value),
+        _ => {
             backup_corrupt(path);
             None
         }
     }
 }
 
-/// Đổi tên file hỏng thành `<file>.bak` (ghi đè bản `.bak` cũ nếu có).
+/// Đổi tên file hỏng hoặc version lạ thành `<file>.bak` (ghi đè bản `.bak` cũ nếu có).
 fn backup_corrupt(path: &Path) {
-    let bak = path.with_extension("bak");
+    let mut bak_name = path.as_os_str().to_os_string();
+    bak_name.push(".bak");
+    let bak = PathBuf::from(bak_name);
     let _ = std::fs::remove_file(&bak);
     let _ = std::fs::rename(path, bak);
 }
@@ -194,10 +202,12 @@ pub struct PersistencePlugin;
 
 impl Plugin for PersistencePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<AppExit>().add_systems(
+        app.add_systems(
             Update,
             (
                 handle_score_changed,
+                handle_lines_cleared,
+                handle_combo_updated,
                 handle_game_over,
                 handle_restart,
                 handle_app_exit,
@@ -220,17 +230,30 @@ fn handle_score_changed(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<S
     }
 }
 
-/// Game Over: cộng thống kê ván rồi ghi `scores.json`.
-fn handle_game_over(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<GameOverEv>) {
-    let mut changed = false;
+/// Tích luỹ tổng số dòng đã xoá trong suốt ván chơi.
+fn handle_lines_cleared(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<LinesCleared>) {
     for msg in msgs.read() {
-        scores.scores.stats.games_played = scores.scores.stats.games_played.saturating_add(1);
-        scores.scores.stats.best_combo = scores.scores.stats.best_combo.max(msg.0.combo);
         scores.scores.stats.total_lines = scores
             .scores
             .stats
             .total_lines
             .saturating_add(msg.0.lines.line_count());
+    }
+}
+
+/// Cập nhật combo cao nhất trong suốt ván chơi.
+fn handle_combo_updated(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<ComboUpdated>) {
+    for msg in msgs.read() {
+        scores.scores.stats.best_combo = scores.scores.stats.best_combo.max(msg.combo);
+    }
+}
+
+/// Game Over: tăng số ván đã chơi rồi ghi `scores.json`.
+/// `total_lines` và `best_combo` đã được tích luỹ qua các message trong ván.
+fn handle_game_over(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<GameOverEv>) {
+    let mut changed = false;
+    for _msg in msgs.read() {
+        scores.scores.stats.games_played = scores.scores.stats.games_played.saturating_add(1);
         changed = true;
     }
     if changed {
@@ -285,7 +308,7 @@ mod tests {
         let dir = temp_dir("missing");
         assert_eq!(load_settings(&dir), Settings::default());
         assert_eq!(load_scores(&dir), Scores::default());
-        assert!(!settings_path(&dir).with_extension("bak").exists());
+        assert!(!settings_path(&dir).with_extension("json.bak").exists());
     }
 
     #[test]
@@ -331,10 +354,29 @@ mod tests {
         std::fs::write(scores_path(&dir), "{ không phải json").expect("ghi file hỏng");
         assert_eq!(load_scores(&dir), Scores::default());
         assert!(
-            scores_path(&dir).with_extension("bak").exists(),
-            "file hỏng được giữ lại dưới dạng .bak"
+            scores_path(&dir).with_extension("json.bak").exists(),
+            "file hỏng được giữ lại dưới dạng <file>.bak"
         );
         assert!(!scores_path(&dir).exists(), "file hỏng đã bị đổi tên đi");
+    }
+
+    #[test]
+    fn unknown_version_becomes_bak_and_defaults() {
+        let dir = temp_dir("version");
+        std::fs::write(scores_path(&dir), r#"{"version": 99, "classic_best": 500}"#)
+            .expect("ghi json version lạ");
+        assert_eq!(load_scores(&dir), Scores::default());
+        assert!(
+            scores_path(&dir).with_extension("json.bak").exists(),
+            "file version lạ được giữ lại dưới dạng <file>.bak"
+        );
+        assert!(!scores_path(&dir).exists());
+
+        std::fs::write(settings_path(&dir), r#"{"version": 99, "volume": 0.1}"#)
+            .expect("ghi settings version lạ");
+        assert_eq!(load_settings(&dir), Settings::default());
+        assert!(settings_path(&dir).with_extension("json.bak").exists());
+        assert!(!settings_path(&dir).exists());
     }
 
     #[test]

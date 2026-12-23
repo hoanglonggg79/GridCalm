@@ -255,7 +255,7 @@ pub fn spawn_hud(
             Vec2::new(theme::CANVAS_MIN_WIDTH, theme::CANVAS_MIN_HEIGHT),
         ),
         Transform::from_translation(Vec3::new(0.0, 0.0, 9.0)),
-        Visibility::Hidden,
+        Visibility::Visible,
     ));
     panel.with_children(|parent| {
         parent.spawn((
@@ -347,8 +347,22 @@ fn handle_hud_messages(
             Without<GameOverScoreText>,
         ),
     >,
-    mut combo: Query<(&mut Text2d, &mut Visibility), (With<ComboText>, Without<ScoreText>)>,
-    mut over_score: Query<&mut Text2d, (With<GameOverScoreText>, Without<ScoreText>)>,
+    mut combo: Query<
+        (&mut Text2d, &mut Visibility),
+        (
+            With<ComboText>,
+            Without<ScoreText>,
+            Without<GameOverScoreText>,
+        ),
+    >,
+    mut over_score: Query<
+        &mut Text2d,
+        (
+            With<GameOverScoreText>,
+            Without<ScoreText>,
+            Without<ComboText>,
+        ),
+    >,
     mut best: Query<
         &mut Text2d,
         (
@@ -473,7 +487,9 @@ fn sync_overlays(
         *vis = menu_vis;
     }
     // "KỶ LỤC MỚI!" chỉ hiện trên overlay Game Over khi ván vừa phá kỷ lục.
-    let newbest_vis = if scores.new_best {
+    // Bắt buộc kiểm tra state vì `Visibility::Visible` của entity con ghi đè
+    // `Visibility::Hidden` của entity cha trong Bevy.
+    let newbest_vis = if *state.get() == AppState::GameOver && scores.new_best {
         Visibility::Visible
     } else {
         Visibility::Hidden

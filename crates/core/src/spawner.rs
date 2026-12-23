@@ -227,12 +227,18 @@ impl Spawner {
     }
 
     /// Rút một shape theo weight thỏa luật batch so với `chosen` đã có.
-    /// Chạy tối đa 200 lần rút; thất bại (hiếm) thì trả `I1` để luôn kết thúc.
+    /// Chạy tối đa 200 lần rút; nếu vẫn miss thì quét tất định `CATALOG`
+    /// để tìm shape hợp lệ (tôn trọng vé > 0 và `batch_ok`) trước khi rơi về `I1`.
     fn pick_valid(&mut self, weights: &[u32; CATALOG.len()], chosen: &[PieceShape]) -> PieceShape {
         for _ in 0..200 {
             let shape = self.weighted_pick(weights);
             if batch_ok(shape, chosen) {
                 return shape;
+            }
+        }
+        for (shape, &w) in CATALOG.iter().zip(weights.iter()) {
+            if w > 0 && batch_ok(*shape, chosen) {
+                return *shape;
             }
         }
         PieceShape::I1
@@ -462,5 +468,32 @@ mod tests {
             solvable(occ, &[S::I1, S::I1, S::I1]),
             "bàn còn rất nhiều ô trống cho I1"
         );
+    }
+
+    #[test]
+    fn solvable_respects_node_budget() {
+        // Với ngân sách 1 nút, không thể duyệt sâu tới lá thứ 3 -> trả false.
+        let mut budget = 1u32;
+        assert!(!solvable_dfs(0, 0, &[S::I1, S::I1, S::I1], &mut budget));
+        assert_eq!(budget, 0);
+    }
+
+    #[test]
+    fn fallback_batch_picks_placeable_first_piece_on_tight_board() {
+        // Bàn chỉ trống đúng 1 ô (7, 7): batch dự phòng phải tìm được mảnh vừa ô đó.
+        let occ = !(1u64 << 63);
+        let mut spawner = Spawner::new(11);
+        let batch = spawner.fallback_batch_shapes(occ, Tier::Standard);
+        assert!(shape_has_placement(batch[0], occ));
+    }
+
+    #[test]
+    fn pick_valid_fallback_avoids_three_identical_pieces() {
+        let mut spawner = Spawner::new(1);
+        let mut weights = [0u32; CATALOG.len()];
+        weights[0] = 1; // I1
+        weights[1] = 1; // I2H
+        let picked = spawner.pick_valid(&weights, &[S::I1, S::I1]);
+        assert_eq!(picked, S::I2H);
     }
 }

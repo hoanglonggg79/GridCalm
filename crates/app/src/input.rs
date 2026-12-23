@@ -197,18 +197,21 @@ fn handle_global_keys(
     mut restart_w: MessageWriter<RestartIntent>,
 ) {
     if keys.just_pressed(KeyCode::F11) {
-        window.mode = match window.mode {
-            WindowMode::Windowed => {
-                WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current)
-            }
-            _ => WindowMode::Windowed,
-        };
-        // Lưu trạng thái fullscreen ngay (sự kiện hiếm, không cần debounce).
-        settings.0.fullscreen = window.mode != WindowMode::Windowed;
-        if !settings.0.fullscreen && window.width() > 0.0 && window.height() > 0.0 {
+        let was_windowed = window.mode == WindowMode::Windowed;
+        // Lưu kích thước cửa sổ *trước* khi chuyển sang fullscreen; khi thoát
+        // fullscreen về windowed, `window.width()`/`height()` cùng frame vẫn
+        // đang là độ phân giải màn hình fullscreen nên không được ghi đè.
+        if was_windowed && window.width() > 0.0 && window.height() > 0.0 {
             settings.0.window_width = window.width();
             settings.0.window_height = window.height();
         }
+        window.mode = if was_windowed {
+            WindowMode::BorderlessFullscreen(bevy::window::MonitorSelection::Current)
+        } else {
+            WindowMode::Windowed
+        };
+        // Lưu trạng thái fullscreen ngay (sự kiện hiếm, không cần debounce).
+        settings.0.fullscreen = window.mode != WindowMode::Windowed;
         let _ = crate::persistence::save_settings(&crate::persistence::data_dir(), &settings.0);
     }
     if *state.get() == AppState::GameOver && keys.just_pressed(KeyCode::KeyR) {
