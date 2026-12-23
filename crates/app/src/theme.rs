@@ -58,6 +58,19 @@ pub fn brighten(color: Color, amount: f32) -> Color {
     )
 }
 
+/// Pha màu về đỏ — tín hiệu "vị trí này không đặt được" cho mảnh đang cầm
+/// khi ứng viên snap vào bàn nhưng va chạm khối đã có (§3.8).
+pub fn invalid_tint(color: Color) -> Color {
+    let s = color.to_srgba();
+    let r = Color::srgb(0.95, 0.20, 0.20).to_srgba();
+    let m = 0.55;
+    Color::srgb(
+        s.red + (r.red - s.red) * m,
+        s.green + (r.green - s.green) * m,
+        s.blue + (r.blue - s.blue) * m,
+    )
+}
+
 /// Tâm thế giới của ô bàn `(x, y)` (core: `y = 0` ở hàng trên).
 pub fn tile_center(x: u8, y: u8) -> Vec2 {
     BOARD_ORIGIN
@@ -75,14 +88,26 @@ pub fn world_to_tile(world: Vec2) -> (f32, f32) {
     )
 }
 
+/// Kích thước ô trong tray cho một mảnh `w × h`, thu nhỏ khi cần để mảnh
+/// luôn vừa panel slot (300×200) và không tràn sang slot bên cạnh (cách
+/// nhau 270): mảnh 5 ô (`I5H`/`I5V`) dùng ô nhỏ hơn 64 mặc định.
+pub fn tray_tile_size(w: u8, h: u8) -> f32 {
+    const TRAY_MAX_W: f32 = 256.0;
+    const TRAY_MAX_H: f32 = 176.0;
+    let w = w.max(1) as f32;
+    let h = h.max(1) as f32;
+    TRAY_TILE.min(TRAY_MAX_W / w).min(TRAY_MAX_H / h)
+}
+
 /// Tâm thế giới của một ô thuộc mảnh đang vẽ trong tray slot `slot`:
 /// mảnh được căn giữa bbox tại tâm slot.
 pub fn tray_cell_center(slot: usize, cell: (u8, u8), w: u8, h: u8) -> Vec2 {
+    let cell_size = tray_tile_size(w, h);
     let center = Vec2::new(TRAY_SLOT_X[slot], TRAY_Y);
     center
         + Vec2::new(
-            (cell.0 as f32 - (w as f32 - 1.0) * 0.5) * TRAY_TILE,
-            ((h as f32 - 1.0) * 0.5 - cell.1 as f32) * TRAY_TILE,
+            (cell.0 as f32 - (w as f32 - 1.0) * 0.5) * cell_size,
+            ((h as f32 - 1.0) * 0.5 - cell.1 as f32) * cell_size,
         )
 }
 
@@ -91,22 +116,30 @@ pub fn tray_cell_center(slot: usize, cell: (u8, u8), w: u8, h: u8) -> Vec2 {
 /// tính từ góc trên-trái bbox — giữ nguyên ô đã bấm dưới con trỏ (DESIGN §3.7).
 pub fn tray_hit(world: Vec2, slots: &[Option<Piece>; 3]) -> Option<(usize, (f32, f32))> {
     const PAD: f32 = 14.0;
+    // Nhiều slot khớp (bbox mảnh rộng chồng vùng đệm của slot kề): chọn slot
+    // click gần tâm nhất theo khoảng cách đã chuẩn hoá, không lấy slot đầu tiên.
+    let mut best: Option<(usize, (f32, f32), f32)> = None;
     for (slot, piece) in slots.iter().enumerate() {
         let Some(piece) = piece else { continue };
         let shape = piece.shape();
+        let cell_size = tray_tile_size(shape.w, shape.h);
         let center = Vec2::new(TRAY_SLOT_X[slot], TRAY_Y);
-        let half_w = shape.w as f32 * TRAY_TILE * 0.5;
-        let half_h = shape.h as f32 * TRAY_TILE * 0.5;
-        if (world.x - center.x).abs() <= half_w + PAD && (world.y - center.y).abs() <= half_h + PAD
-        {
-            let anchor = (
-                (world.x - (center.x - half_w)) / TRAY_TILE,
-                ((center.y + half_h) - world.y) / TRAY_TILE,
-            );
-            return Some((slot, anchor));
+        let half_w = shape.w as f32 * cell_size * 0.5;
+        let half_h = shape.h as f32 * cell_size * 0.5;
+        let dx = (world.x - center.x).abs();
+        let dy = (world.y - center.y).abs();
+        if dx <= half_w + PAD && dy <= half_h + PAD {
+            let dist = (dx / half_w).powi(2) + (dy / half_h).powi(2);
+            if best.is_none_or(|(_, _, d)| dist < d) {
+                let anchor = (
+                    (world.x - (center.x - half_w)) / cell_size,
+                    ((center.y + half_h) - world.y) / cell_size,
+                );
+                best = Some((slot, anchor, dist));
+            }
         }
     }
-    None
+    best.map(|(slot, anchor, _)| (slot, anchor))
 }
 
 #[cfg(test)]
@@ -136,5 +169,29 @@ mod tests {
         assert!(tray_hit(Vec2::new(0.0, 0.0), &slots).is_none());
         let empty = [None, None, None];
         assert!(tray_hit(Vec2::new(0.0, TRAY_Y), &empty).is_none());
+    }
+
+    #[test]
+    fn tray_tile_size_shrinks_for_five_cell_pieces() {
+        // Mảnh nhỏ giữ nguyên 64; thanh 5 thu nhỏ để vừa slot và không tràn.
+        assert_eq!(tray_tile_size(2, 1), TRAY_TILE);
+        assert!(
+            tray_tile_size(5, 1) * 5.0 < 270.0,
+            "I5H không tràn sang slot kề"
+        );
+        assert!(
+            tray_tile_size(1, 5) * 5.0 <= 200.0,
+            "I5V vừa chiều cao panel 200"
+        );
+    }
+
+    #[test]
+    fn wide_tray_piece_stays_within_its_half_of_the_slot_gap() {
+        // Điểm giữa hai slot 0 và 1 là x = -135: ô cuối của slot 0 và ô đầu
+        // của slot 1 (đều là I5H) phải nằm đúng phía của mình.
+        let last_of_slot0 = tray_cell_center(0, (4, 0), 5, 1);
+        let first_of_slot1 = tray_cell_center(1, (0, 0), 5, 1);
+        assert!(last_of_slot0.x < -135.0, "ô cuối slot 0 ở {last_of_slot0}");
+        assert!(first_of_slot1.x > -135.0, "ô đầu slot 1 ở {first_of_slot1}");
     }
 }

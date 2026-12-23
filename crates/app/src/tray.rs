@@ -67,6 +67,8 @@ fn sync_tray(
         };
         let center = theme::tray_cell_center(cell.slot, (cx, cy), shape.w, shape.h);
         transform.translation = center.extend(1.0);
+        // Ô tray thu nhỏ theo mảnh dài (vd I5) — xem `theme::tray_tile_size`.
+        sprite.custom_size = Some(Vec2::splat(theme::tray_tile_size(shape.w, shape.h) - 8.0));
         sprite.color = theme::block_color(piece.color());
         *visibility = Visibility::Visible;
     }

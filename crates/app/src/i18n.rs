@@ -1,10 +1,9 @@
 //! Bản địa hoá tối thiểu cho v1 (DESIGN §3.17, D-019): `vi.toml` nhúng sẵn qua
 //! `include_str!`, mọi chuỗi UI đi qua [`Localization::t`] / [`Localization::t_fmt`].
 //!
-//! Parser ở đây chỉ hỗ trợ tập con TOML dùng trong `vi.toml` (section `[name]`,
-//! khoá = chuỗi `"..."`, comment `#`): đủ cho file dữ liệu tĩnh, không thêm
-//! dependency `toml`/`serde` (sẽ xem lại ở Phase 3 khi có `core::save`, §3.12).
-//! Khi cần loader động `.\languages\*.toml` (sau v1), chỉ thay ruột parser này.
+//! Parse bằng crate `toml` (DESIGN §3.17): file lỗi thì trả map rỗng — `t()`
+//! khi đó hiện dạng `[khoá]` để lộ ngay, không bao giờ panic. Khi cần loader
+//! động `.\languages\*.toml` (sau v1), chỉ thay ruột [`parse_strings`].
 
 use bevy::prelude::*;
 use std::collections::HashMap;
@@ -44,82 +43,36 @@ impl Localization {
     }
 }
 
-/// Parse tập con TOML: `[section]`, `key = "value"`, comment `#`.
-/// Section `[meta]` bị bỏ qua khi tra chuỗi; dòng/khoá sai định dạng bị bỏ qua, không panic.
+/// Parse TOML bằng crate `toml`, làm phẳng section thành khoá `"section.key"`.
+/// Section `[meta]` bị bỏ qua khi tra chuỗi; giá trị không phải chuỗi bị bỏ
+/// qua; tài liệu TOML lỗi thì trả map rỗng, không panic.
 fn parse_strings(content: &str) -> HashMap<String, String> {
     let mut entries = HashMap::new();
-    let mut section = String::new();
-    for raw_line in content.lines() {
-        let line = strip_comment(raw_line).trim();
-        if line.is_empty() {
-            continue;
+    let Ok(table) = toml::from_str::<toml::Table>(content) else {
+        return entries;
+    };
+    for (section, value) in &table {
+        match value.as_table() {
+            Some(section_table) => {
+                if section == "meta" {
+                    continue;
+                }
+                for (key, val) in section_table {
+                    if let Some(s) = val.as_str() {
+                        entries.insert(format!("{section}.{key}"), s.to_string());
+                    }
+                }
+            }
+            None => {
+                // Khoá chuỗi ở tầng gốc (không có trong vi.toml hiện tại):
+                // giữ nguyên tên khoá, không thêm tiền tố section.
+                if let Some(s) = value.as_str() {
+                    entries.insert(section.clone(), s.to_string());
+                }
+            }
         }
-        if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            section = inner.trim().to_string();
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let Some(unquoted) = unquote(value.trim()) else {
-            continue;
-        };
-        if section == "meta" {
-            continue;
-        }
-        let flat_key = if section.is_empty() {
-            key.trim().to_string()
-        } else {
-            format!("{}.{}", section, key.trim())
-        };
-        entries.insert(flat_key, unquoted);
     }
     entries
-}
-
-/// Cắt comment `#` ở cuối dòng, trừ khi `#` nằm trong chuỗi trích dẫn.
-fn strip_comment(line: &str) -> &str {
-    let mut in_string = false;
-    let mut escaped = false;
-    for (i, ch) in line.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' if in_string => escaped = true,
-            '"' => in_string = !in_string,
-            '#' if !in_string => return line[..i].trim_end(),
-            _ => {}
-        }
-    }
-    line
-}
-
-/// Bỏ cặp nháy quanh chuỗi và xử lý escape cơ bản (`\"`, `\\`, `\n`, `\t`).
-/// Không phải chuỗi trích dẫn → `None` (khoá bị bỏ qua, không panic).
-fn unquote(value: &str) -> Option<String> {
-    let inner = value.strip_prefix('"')?.strip_suffix('"')?;
-    let mut out = String::with_capacity(inner.len());
-    let mut chars = inner.chars();
-    while let Some(ch) = chars.next() {
-        if ch != '\\' {
-            out.push(ch);
-            continue;
-        }
-        match chars.next() {
-            Some('"') => out.push('"'),
-            Some('\\') => out.push('\\'),
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some(other) => {
-                out.push('\\');
-                out.push(other);
-            }
-            None => out.push('\\'),
-        }
-    }
-    Some(out)
 }
 
 #[cfg(test)]
@@ -173,12 +126,24 @@ mod tests {
     }
 
     #[test]
-    fn parser_ignores_comments_bad_lines_and_non_strings() {
+    fn parser_flattens_sections_and_skips_non_strings_and_meta() {
         let map = parse_strings(
-            "# comment\n[s]\na = \"x\" # trailing\nnot a pair\nn = 3\nb = \"có # trong chuỗi\"\n",
+            "# comment\n[meta]\nname = \"bỏ qua\"\n[s]\na = \"x\" # trailing\nn = 3\nb = \"có # trong chuỗi\"\n",
         );
         assert_eq!(map.get("s.a").map(String::as_str), Some("x"));
         assert_eq!(map.get("s.b").map(String::as_str), Some("có # trong chuỗi"));
-        assert!(!map.contains_key("s.n"));
+        assert!(
+            !map.contains_key("s.n"),
+            "giá trị không phải chuỗi bị bỏ qua"
+        );
+        assert!(
+            !map.contains_key("meta.name"),
+            "[meta] không thành khoá tra được"
+        );
+    }
+
+    #[test]
+    fn parser_invalid_toml_returns_empty_instead_of_panicking() {
+        assert!(parse_strings("not a pair\n[s\n").is_empty());
     }
 }

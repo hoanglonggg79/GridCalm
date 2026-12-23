@@ -88,11 +88,15 @@ fn sync_ghost(
         return;
     };
     let h = held.0.as_ref().expect("candidate chỉ có khi đang cầm mảnh");
-    let piece = session
-        .0
-        .tray()
-        .get(h.slot)
-        .expect("mảnh đang cầm phải còn trong tray");
+    // Phòng thủ: nếu slot không còn mảnh (vd ván mới giữa frame), ẩn ghost
+    // thay vì panic — `candidate` ở trên đã kiểm tra, nhưng trạng thái có thể
+    // đã đổi khi hệ thống khác chạy trước trong cùng frame.
+    let Some(piece) = session.0.tray().get(h.slot) else {
+        for (_, _, _, mut vis) in &mut ghosts {
+            *vis = Visibility::Hidden;
+        }
+        return;
+    };
     let shape = piece.shape();
     for (cell, mut sprite, mut transform, mut vis) in &mut ghosts {
         match shape.cells().get(cell.index) {
@@ -128,9 +132,11 @@ fn sync_held_piece(
     let shape = piece.shape();
 
     // Bám ô đích khi ứng viên hợp lệ để thả; ngược lại bám tự do theo con trỏ (§3.7).
-    // Ứng viên "suy biến" (resolve được nhưng va chạm) vẫn bám lưới — ghost sẽ ẩn.
+    // Ứng viên resolve được nhưng va chạm vẫn bám lưới — nhưng mảnh được nhuộm
+    // đỏ để báo "không đặt được ở đây" thay vì trông như đặt hợp lệ (§3.8).
     let snapped_origin = resolve_drop_origin(theme::world_to_tile(pos), h.anchor, shape.w, shape.h)
         .map(|(x, y)| (x as u8, y as u8));
+    let invalid_snap = snapped_origin.is_some() && drop_candidate(&session.0, h, pos).is_none();
 
     for (cell, mut sprite, mut transform, mut vis) in &mut cells {
         let Some(&(cx, cy)) = shape.cells().get(cell.index) else {
@@ -150,7 +156,11 @@ fn sync_held_piece(
             }
         };
         transform.translation = center.extend(3.0);
-        sprite.color = theme::block_color(piece.color());
+        sprite.color = if invalid_snap {
+            theme::invalid_tint(theme::block_color(piece.color()))
+        } else {
+            theme::block_color(piece.color())
+        };
         *vis = Visibility::Visible;
     }
 }

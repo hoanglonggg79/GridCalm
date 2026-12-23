@@ -5,7 +5,7 @@
 //! theo canvas `AutoMin` như mọi sprite khác (§3.6).
 
 use crate::AppState;
-use crate::core_bridge::SessionRes;
+use crate::core_bridge::{ComboUpdated, GameOverEv, RestartIntent, ScoreChanged, SessionRes};
 use crate::i18n::Localization;
 use crate::theme;
 use bevy::prelude::*;
@@ -26,11 +26,17 @@ pub struct PauseOverlay;
 #[derive(Component)]
 pub struct GameOverOverlay;
 
+/// Đánh dấu sprite nền của overlay (khác với chữ con của nó) để phóng theo
+/// kích thước viewport logic thực tế — phủ kín cả vùng dư hai bên trên màn
+/// rộng, không chỉ đúng 1080×1350 tối thiểu.
+#[derive(Component)]
+pub struct OverlayPanel;
+
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (sync_hud, sync_overlays));
+        app.add_systems(Update, (handle_hud_messages, sync_overlays));
     }
 }
 
@@ -101,6 +107,7 @@ pub fn spawn_hud(
     // Overlay tạm dừng.
     let mut panel = commands.spawn((
         PauseOverlay,
+        OverlayPanel,
         Sprite::from_color(
             theme::OVERLAY,
             Vec2::new(theme::CANVAS_MIN_WIDTH, theme::CANVAS_MIN_HEIGHT),
@@ -138,6 +145,7 @@ pub fn spawn_hud(
     // Overlay game over.
     let mut panel = commands.spawn((
         GameOverOverlay,
+        OverlayPanel,
         Sprite::from_color(
             theme::OVERLAY,
             Vec2::new(theme::CANVAS_MIN_WIDTH, theme::CANVAS_MIN_HEIGHT),
@@ -186,9 +194,17 @@ pub fn spawn_hud(
     });
 }
 
-fn sync_hud(
+/// HUD chạy theo message gameplay từ `CorePlugin` (§3.5) thay vì poll
+/// `GameSession` mỗi frame: `ScoreChanged`/`ComboUpdated` chỉ phát đúng lúc
+/// điểm/combo đổi sau một nước đặt; `RestartIntent` đặt lại điểm về 0 và ẩn
+/// combo cho ván mới. Giá trị khởi tạo (0) đã có sẵn lúc spawn.
+fn handle_hud_messages(
     session: Res<SessionRes>,
     loc: Res<Localization>,
+    mut restart_msgs: MessageReader<RestartIntent>,
+    mut score_msgs: MessageReader<ScoreChanged>,
+    mut combo_msgs: MessageReader<ComboUpdated>,
+    mut over_msgs: MessageReader<GameOverEv>,
     mut score: Query<
         &mut Text2d,
         (
@@ -200,43 +216,67 @@ fn sync_hud(
     mut combo: Query<(&mut Text2d, &mut Visibility), (With<ComboText>, Without<ScoreText>)>,
     mut over_score: Query<&mut Text2d, (With<GameOverScoreText>, Without<ScoreText>)>,
 ) {
-    let score_text = loc.t_fmt("hud.score", &[("score", &session.0.score().to_string())]);
-    for mut text in &mut score {
-        if text.0 != score_text {
+    // Ván mới: điểm 0, ẩn combo (xử lý trước để điểm/combo của ván mới —
+    // nếu có cùng frame — ghi đè sau).
+    if restart_msgs.read().count() > 0 {
+        let score_text = loc.t_fmt("hud.score", &[("score", "0")]);
+        for mut text in &mut score {
+            text.0 = score_text.clone();
+        }
+        for (_, mut vis) in &mut combo {
+            *vis = Visibility::Hidden;
+        }
+    }
+    for msg in score_msgs.read() {
+        let score_text = loc.t_fmt("hud.score", &[("score", &msg.score.to_string())]);
+        for mut text in &mut score {
             text.0 = score_text.clone();
         }
     }
-    let over_text = loc.t_fmt(
-        "gameover.score",
-        &[("score", &session.0.score().to_string())],
-    );
-    for mut text in &mut over_score {
-        if text.0 != over_text {
-            text.0 = over_text.clone();
+    for msg in combo_msgs.read() {
+        // Chỉ hiện COMBO ×n khi combo ≥ 2 (DESIGN §2.4).
+        let show = msg.combo >= 2;
+        for (mut text, mut vis) in &mut combo {
+            *vis = if show {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+            if show {
+                text.0 = loc.t_fmt("hud.combo", &[("combo", &msg.combo.to_string())]);
+            }
         }
     }
-    let combo_value = session.0.combo();
-    for (mut text, mut vis) in &mut combo {
-        // Chỉ hiện COMBO ×n khi combo ≥ 2 (DESIGN §2.4).
-        *vis = if combo_value >= 2 {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
-        if combo_value >= 2 {
-            let combo_text = loc.t_fmt("hud.combo", &[("combo", &combo_value.to_string())]);
-            if text.0 != combo_text {
-                text.0 = combo_text;
-            }
+    for _msg in over_msgs.read() {
+        // `MoveOutcome` không chứa tổng điểm — đọc từ nguồn sự thật.
+        let over_text = loc.t_fmt(
+            "gameover.score",
+            &[("score", &session.0.score().to_string())],
+        );
+        for mut text in &mut over_score {
+            text.0 = over_text.clone();
         }
     }
 }
 
 fn sync_overlays(
     state: Res<State<AppState>>,
+    camera: Query<&Camera>,
+    mut panels: Query<&mut Sprite, With<OverlayPanel>>,
     mut pause: Query<&mut Visibility, (With<PauseOverlay>, Without<GameOverOverlay>)>,
     mut over: Query<&mut Visibility, (With<GameOverOverlay>, Without<PauseOverlay>)>,
 ) {
+    // Phóng nền overlay theo viewport logic hiện tại (AutoMin có thể rộng
+    // hơn 1080×1350 trên màn ngang) để phủ kín toàn bộ khung nhìn.
+    if let Some(cam) = camera.iter().next() {
+        if let Some(viewport) = cam.logical_viewport_size() {
+            for mut sprite in &mut panels {
+                if sprite.custom_size != Some(viewport) {
+                    sprite.custom_size = Some(viewport);
+                }
+            }
+        }
+    }
     let pause_vis = if *state.get() == AppState::Paused {
         Visibility::Visible
     } else {
