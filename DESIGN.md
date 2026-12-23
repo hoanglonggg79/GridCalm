@@ -535,7 +535,7 @@ Q1 tên game → **GridCalm** (D-015) · Q2 pin Bevy 0.20.1 (D-016, D-022) · Q3
 
 ### 5.2 Còn mở
 
-Chỉ **Q12** (kênh phát hành, đóng gói, code signing) ảnh hưởng tới v1. Các câu còn lại (Score Attack, save ván dở (Q8), nền tảng khác, Daily Seed, replay, thứ tự sau v1) đều thuộc sau v1 và đã nằm trong Icebox (§4) — chốt khi bắt tay vào phần tương ứng, rồi ghi vào Decision Log.
+Tất cả câu hỏi mở ảnh hưởng tới v1 (Q1–Q6, **Q12**) đã chốt (xem Phụ lục A). Các câu còn lại (Score Attack, save ván dở (Q8), nền tảng khác, Daily Seed, replay, thứ tự sau v1) đều thuộc sau v1 và đã nằm trong Icebox (§4) — chốt khi bắt tay vào phần tương ứng, rồi ghi vào Decision Log.
 
 ---
 
@@ -573,6 +573,7 @@ Chỉ **Q12** (kênh phát hành, đóng gói, code signing) ảnh hưởng tớ
 | D-023 | 2026-12-23 | Phase 2: chọn **Be Vietnam Pro** (Regular + Bold, OFL trong `assets/fonts/`, đã kiểm chứng bao phủ đủ U+1EA0–U+1EF9); nhúng font bằng `include_bytes!` ngay từ Phase 2 (sớm hơn mốc Phase 5 của §3.14) để exe chạy mọi thư mục; giao tiếp gameplay dùng **Message** (`MessageReader/Writer`, tên gọi mới của Bevy 0.20 thay Event); `i18n.rs` dùng parser tập con TOML tự viết thay crate `toml` cho tới khi thêm dependency ở Phase 3 | Phase 2 vertical slice — app tự chứa, không phụ thuộc đường dẫn `assets/`; API Bevy 0.20.1 là nguồn chuẩn khi code (xem source/examples bản đã pin) | **Chốt** |
 | D-024 | 2026-12-23 | **Nghiêm cấm emoji Unicode trong mọi UI** (nút/menu/HUD/overlay/floating text, kể cả chuỗi `vi.toml`); biểu tượng chỉ dùng **SVG pack nhúng local** (vd Lucide Icons, kèm LICENSE vào `assets/icons/`) hoặc **tự thiết kế bằng code** (procedural sprite/mesh trong `theme.rs`). Glyph typographic thường (`×`, `·`) được phép nếu thuộc vùng phủ của font nhúng | Emoji không nằm trong Be Vietnam Pro ⇒ ô vuông/trống, render lệch theo máy và phá nét sắc DPI; SVG/procedural nhất quán, chuyên nghiệp, kiểm chứng được (§3.14) | **Chốt** |
 | D-025 | 2026-12-23 | Trên Windows, `RenderPlugin` mặc định dùng **`Backends::DX12`** (vẫn ưu tiên `Backends::from_env()` / `WGPU_BACKEND` nếu người dùng tự đặt) | Tránh crash `0xc0000005` trong `igvk64.dll` trên máy Intel HD Graphics 620 driver cũ (30.0.101.3111) khi `wgpu` mặc định khởi tạo Vulkan; bản release ẩn console nên người chơi sẽ thấy app tắt im re (§3.16) | **Chốt** |
+| D-026 | 2026-12-23 | Chốt **Q12**: phát hành v1 dưới dạng **zip portable** (`GridCalm.exe` + tài liệu/giấy phép và các thư mục dữ liệu đi kèm nếu có), chưa làm installer và chưa code signing (ghi chú SmartScreen trong `README.md`) | Đơn giản, chạy ngay không cần quyền admin, khớp `release.yml` (§3.16) | **Chốt** |
 
 ---
 
