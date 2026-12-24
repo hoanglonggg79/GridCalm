@@ -65,9 +65,11 @@ fn main() {
     } else {
         bevy::window::WindowMode::Windowed
     };
+    // Không khóa tỉ lệ khung hình (không ép 16:9/9:16): cửa sổ resize tự do
+    // theo màn hình PC — `AutoMin` lo canvas ở mọi tỉ lệ 16:10/16:9/21:9/4:3.
     let resolution: (u32, u32) = (
-        settings.window_width.max(640.0) as u32,
-        settings.window_height.max(720.0) as u32,
+        settings.window_width.max(800.0) as u32,
+        settings.window_height.max(450.0) as u32,
     );
 
     App::new()
@@ -86,8 +88,8 @@ fn main() {
                         mode: window_mode,
                         resolution: resolution.into(),
                         resize_constraints: WindowResizeConstraints {
-                            min_width: 640.0,
-                            min_height: 720.0,
+                            min_width: 800.0,
+                            min_height: 450.0,
                             max_width: f32::INFINITY,
                             max_height: f32::INFINITY,
                         },
@@ -154,13 +156,27 @@ fn setup(
     let bold = fonts.add(Font::from_bytes(
         include_bytes!("../assets/fonts/BeVietnamPro-Bold.ttf").to_vec(),
     ));
+    // Mặt italic thật dùng trực tiếp cho nhãn nghiêng (nút menu, phụ đề, modal):
+    // handle font trong Bevy 0.20 là family alias 1 mặt chữ nên `FontStyle::Italic`
+    // trên handle Bold không chuyển mặt được — xem `spawn_menu_main_button`.
+    let bold_italic = fonts.add(Font::from_bytes(
+        include_bytes!("../assets/fonts/BeVietnamPro-BoldItalic.ttf").to_vec(),
+    ));
     board::spawn_board(&mut commands);
     tray::spawn_tray(&mut commands);
     ghost::spawn_ghost_pools(&mut commands);
     audio::load_sfx(&mut commands, &mut audio_assets);
     let (menu_grad, menu_art) = menu_art::load_menu_assets(&mut images);
     vfx::spawn_vfx_pools(&mut commands, bold.clone());
-    ui::spawn_hud(&mut commands, &loc, regular, bold, &menu_grad, &menu_art);
+    ui::spawn_hud(
+        &mut commands,
+        &loc,
+        regular,
+        bold,
+        bold_italic,
+        &menu_grad,
+        &menu_art,
+    );
     commands.insert_resource(menu_grad);
     commands.insert_resource(menu_art);
 }

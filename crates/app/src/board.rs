@@ -3,6 +3,7 @@
 //! Không spawn/despawn khi xoá dòng: sprite chỉ đổi màu. Hàng/cột sắp xoá
 //! (theo `preview` của ghost) được làm sáng ngay trên ô tương ứng (§3.8).
 
+use crate::AppState;
 use crate::core_bridge::SessionRes;
 use crate::ghost::drop_candidate;
 use crate::input::{CursorWorld, HeldPiece};
@@ -16,6 +17,10 @@ pub struct BoardCell {
     pub y: u8,
 }
 
+/// Đánh dấu nền bàn để ẩn cùng các ô khi ở Menu (không dựa vào overlay phủ lên).
+#[derive(Component)]
+pub struct BoardPanel;
+
 pub struct BoardPlugin;
 
 impl Plugin for BoardPlugin {
@@ -28,8 +33,10 @@ impl Plugin for BoardPlugin {
 /// khởi tạo tất định — xem ghi chú ở đó).
 pub fn spawn_board(commands: &mut Commands) {
     commands.spawn((
+        BoardPanel,
         Sprite::from_color(theme::PANEL, Vec2::splat(theme::TILE * 8.0 + 24.0)),
         Transform::from_translation(theme::BOARD_CENTER.extend(-1.0)),
+        Visibility::Hidden,
     ));
     for y in 0..8u8 {
         for x in 0..8u8 {
@@ -37,17 +44,30 @@ pub fn spawn_board(commands: &mut Commands) {
                 BoardCell { x, y },
                 Sprite::from_color(theme::CELL_EMPTY, Vec2::splat(theme::BLOCK)),
                 Transform::from_translation(theme::tile_center(x, y).extend(0.0)),
+                Visibility::Hidden,
             ));
         }
     }
 }
 
 fn sync_board(
+    state: Res<State<AppState>>,
     session: Res<SessionRes>,
     held: Res<HeldPiece>,
     cursor: Res<CursorWorld>,
-    mut cells: Query<(&BoardCell, &mut Sprite)>,
+    mut cells: Query<(&BoardCell, &mut Sprite, &mut Visibility)>,
+    mut panels: Query<&mut Visibility, (With<BoardPanel>, Without<BoardCell>)>,
 ) {
+    // Bàn cờ chỉ thuộc ván đấu: ẩn hẳn ở Menu thay vì trông chờ overlay phủ kín
+    // (overlay mất texture là lộ bàn ngay).
+    let target = if *state.get() == AppState::Menu {
+        Visibility::Hidden
+    } else {
+        Visibility::Visible
+    };
+    for mut vis in &mut panels {
+        *vis = target;
+    }
     let grid = session.0.grid();
 
     // Hàng/cột sẽ xoá nếu đặt mảnh đang cầm tại ứng viên hiện tại (§3.8).
@@ -59,7 +79,8 @@ fn sync_board(
         _ => 0,
     };
 
-    for (cell, mut sprite) in &mut cells {
+    for (cell, mut sprite, mut vis) in &mut cells {
+        *vis = target;
         let bit = 1u64 << (cell.y * 8 + cell.x);
         let base = match ColorId::from_u8(grid.color_at(cell.x, cell.y)) {
             Some(id) => theme::block_color(id),

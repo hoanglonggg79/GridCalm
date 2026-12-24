@@ -523,7 +523,8 @@ pub struct LogoLetterSpec {
     pub phase: f32,
 }
 
-/// 2 hàng chữ khối đồ chơi 3D cho tỷ lệ dọc 9:16:
+/// 2 hàng chữ khối đồ chơi 3D (cụm logo căn giữa canvas tối thiểu, đúng trên
+/// cửa sổ PC mọi tỉ lệ vì `AutoMin` chỉ mở rộng vùng nền hai bên):
 /// - Hàng trên: `G R I D`
 /// - Hàng dưới: `C A L M`
 pub const LOGO_LETTERS: [LogoLetterSpec; 8] = [

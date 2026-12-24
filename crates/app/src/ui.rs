@@ -1,6 +1,7 @@
-//! `UiPlugin` — Menu chính (9:16 Portrait, gradient HSL, logo khối 3D, nút
-//! `Classic` / `Setting` / `Exit`), modal Cài đặt, HUD điểm/combo và overlay
-//! Tạm dừng / Game Over (§3.5).
+//! `UiPlugin` — Menu chính căn giữa trên nền gradient HSL phủ kín viewport
+//! (logo khối 3D, nút `Classic` / `Setting` / `Exit`), modal Cài đặt, HUD
+//! điểm/combo và overlay Tạm dừng / Game Over (§3.5). Menu căn giữa theo canvas
+//! `AutoMin` nên đúng trên cửa sổ PC mọi tỉ lệ, không khóa khung hình.
 //!
 //! Mọi chuỗi hiển thị lấy từ `Localization::t` / `t_fmt` (DESIGN §3.17) —
 //! không hard-code chữ UI trong code. Text là `Text2d` trong thế giới để bám
@@ -17,15 +18,17 @@ use crate::theme;
 use bevy::app::AppExit;
 use bevy::input::{ButtonState, mouse::MouseButtonInput};
 use bevy::prelude::*;
-use bevy::text::{Font, FontStyle};
+use bevy::text::Font;
 use bevy::window::{MonitorSelection, WindowMode};
 
-/// Kích thước & vị trí cụm nút trên Menu chính (khung dọc 9:16, `x ∈ [-380, 380]`, `y ∈ [-675, 675]`).
+/// Kích thước & vị trí cụm nút trên Menu chính (canvas tối thiểu 1080×1350,
+/// `x ∈ [-380, 380]`, `y ∈ [-675, 675]`; cửa sổ rộng hơn chỉ thêm nền gradient
+/// hai bên vì cụm nút căn giữa).
 pub const MENU_BTN_SIZE: Vec2 = Vec2::new(440.0, 116.0);
 pub const MENU_CLASSIC_CENTER: Vec2 = Vec2::new(0.0, -210.0);
 pub const MENU_SETTING_CENTER: Vec2 = Vec2::new(0.0, -358.0);
 
-/// Nút nhỏ `Exit` ở góc dưới-phải của khung 9:16.
+/// Nút nhỏ `Exit` ở góc dưới-phải của cụm menu căn giữa.
 pub const MENU_EXIT_SIZE: Vec2 = Vec2::new(190.0, 62.0);
 pub const MENU_EXIT_CENTER: Vec2 = Vec2::new(260.0, -595.0);
 
@@ -47,6 +50,12 @@ pub struct ScoreText;
 
 #[derive(Component)]
 pub struct ComboText;
+
+/// Đánh dấu chữ HUD thuộc ván đấu (tiêu đề/điểm/kỷ lục/combo/gợi ý) để ẩn
+/// hẳn ở Menu. ComboText cũng mang marker này nhưng visibility của nó do
+/// `handle_hud_messages` quản lý theo ngưỡng combo ≥ 2 (xem `sync_overlays`).
+#[derive(Component)]
+pub struct HudText;
 
 #[derive(Component)]
 pub struct GameOverScoreText;
@@ -216,13 +225,17 @@ fn spawn_logo_letter(
 }
 
 /// Spawn một nút khối 3D chính gồm icon trắng bên trái + nhãn chữ trắng in nghiêng bên phải/giữa.
+///
+/// Nhãn dùng thẳng handle BoldItalic: trong Bevy 0.20, một `Handle<Font>` resolve
+/// thành family alias chỉ chứa đúng mặt chữ đó nên `FontStyle::Italic` trên
+/// handle Bold không tự chuyển sang mặt italic được.
 fn spawn_menu_main_button(
     parent: &mut ChildSpawnerCommands,
     kind: MenuButtonKind,
     center: Vec2,
     bg_tex: Handle<Image>,
     icon_tex: Handle<Image>,
-    bold: Handle<Font>,
+    bold_italic: Handle<Font>,
     label: String,
 ) {
     parent
@@ -264,9 +277,8 @@ fn spawn_menu_main_button(
             btn.spawn((
                 Text2d::new(label.clone()),
                 TextFont {
-                    font: bold.clone().into(),
+                    font: bold_italic.clone().into(),
                     font_size: FontSize::Px(46.0),
-                    style: FontStyle::Italic,
                     ..default()
                 },
                 TextLayout::justify(Justify::Center),
@@ -277,9 +289,8 @@ fn spawn_menu_main_button(
             btn.spawn((
                 Text2d::new(label),
                 TextFont {
-                    font: bold.into(),
+                    font: bold_italic.into(),
                     font_size: FontSize::Px(46.0),
-                    style: FontStyle::Italic,
                     ..default()
                 },
                 TextLayout::justify(Justify::Center),
@@ -295,11 +306,14 @@ pub fn spawn_hud(
     loc: &Localization,
     regular: Handle<Font>,
     bold: Handle<Font>,
+    bold_italic: Handle<Font>,
     menu_grad: &MenuGradientRes,
     menu_art: &MenuArtAssets,
 ) {
-    // Tiêu đề + điểm + combo ở đỉnh canvas, hint ở đáy.
-    text_entity(
+    // Tiêu đề + điểm + combo ở đỉnh canvas, hint ở đáy. Toàn bộ HUD thuộc ván
+    // đấu nên mang `HudText` + `Visibility::Hidden` lúc spawn (app mở ở Menu);
+    // `sync_overlays` hiện chúng khi rời Menu.
+    let mut title = text_entity(
         commands,
         bold.clone(),
         loc.t("game.title"),
@@ -307,6 +321,7 @@ pub fn spawn_hud(
         theme::TEXT_MAIN,
         Vec3::new(0.0, 622.0, 4.0),
     );
+    title.insert(HudText).insert(Visibility::Hidden);
     let mut score = text_entity(
         commands,
         bold.clone(),
@@ -315,7 +330,10 @@ pub fn spawn_hud(
         theme::TEXT_MAIN,
         Vec3::new(0.0, 560.0, 4.0),
     );
-    score.insert(ScoreText);
+    score
+        .insert(ScoreText)
+        .insert(HudText)
+        .insert(Visibility::Hidden);
     let mut best = text_entity(
         commands,
         regular.clone(),
@@ -324,7 +342,9 @@ pub fn spawn_hud(
         theme::TEXT_DIM,
         Vec3::new(360.0, 560.0, 4.0),
     );
-    best.insert(BestText);
+    best.insert(BestText)
+        .insert(HudText)
+        .insert(Visibility::Hidden);
     let mut combo = text_entity(
         commands,
         bold.clone(),
@@ -333,8 +353,11 @@ pub fn spawn_hud(
         theme::ACCENT,
         Vec3::new(0.0, 518.0, 4.0),
     );
-    combo.insert(ComboText).insert(Visibility::Hidden);
-    text_entity(
+    combo
+        .insert(ComboText)
+        .insert(HudText)
+        .insert(Visibility::Hidden);
+    let mut hint = text_entity(
         commands,
         regular.clone(),
         loc.t("hud.hint"),
@@ -342,6 +365,7 @@ pub fn spawn_hud(
         theme::TEXT_DIM,
         Vec3::new(0.0, -618.0, 4.0),
     );
+    hint.insert(HudText).insert(Visibility::Hidden);
 
     // Overlay tạm dừng.
     let mut panel = commands.spawn((
@@ -459,7 +483,7 @@ pub fn spawn_hud(
         ));
     });
 
-    // === Màn Menu chính (Portrait 9:16, nền gradient HSL mượt) ===
+    // === Màn Menu chính (căn giữa, nền gradient HSL mượt phủ kín viewport) ===
     let mut menu_root = commands.spawn((
         MenuOverlay,
         OverlayPanel,
@@ -483,9 +507,8 @@ pub fn spawn_hud(
             MenuSubtitle,
             Text2d::new(loc.t("menu.subtitle")),
             TextFont {
-                font: bold.clone().into(),
+                font: bold_italic.clone().into(),
                 font_size: FontSize::Px(22.0),
-                style: FontStyle::Italic,
                 ..default()
             },
             TextLayout::justify(Justify::Center),
@@ -502,7 +525,7 @@ pub fn spawn_hud(
             MENU_CLASSIC_CENTER,
             menu_art.btn_classic.clone(),
             menu_art.icon_infinity.clone(),
-            bold.clone(),
+            bold_italic.clone(),
             loc.t("menu.classic"),
         );
         spawn_menu_main_button(
@@ -511,7 +534,7 @@ pub fn spawn_hud(
             MENU_SETTING_CENTER,
             menu_art.btn_setting.clone(),
             menu_art.icon_gear.clone(),
-            bold.clone(),
+            bold_italic.clone(),
             loc.t("menu.setting"),
         );
 
@@ -543,9 +566,8 @@ pub fn spawn_hud(
                 btn.spawn((
                     Text2d::new(loc.t("menu.exit")),
                     TextFont {
-                        font: bold.clone().into(),
+                        font: bold_italic.clone().into(),
                         font_size: FontSize::Px(26.0),
-                        style: FontStyle::Italic,
                         ..default()
                     },
                     TextLayout::justify(Justify::Center),
@@ -576,9 +598,8 @@ pub fn spawn_hud(
         parent.spawn((
             Text2d::new(loc.t("settings.title")),
             TextFont {
-                font: bold.clone().into(),
+                font: bold_italic.clone().into(),
                 font_size: FontSize::Px(42.0),
-                style: FontStyle::Italic,
                 ..default()
             },
             TextLayout::justify(Justify::Center),
@@ -729,9 +750,8 @@ pub fn spawn_hud(
                 b.spawn((
                     Text2d::new(loc.t("settings.close")),
                     TextFont {
-                        font: bold.clone().into(),
+                        font: bold_italic.clone().into(),
                         font_size: FontSize::Px(30.0),
-                        style: FontStyle::Italic,
                         ..default()
                     },
                     TextColor(Color::WHITE),
@@ -1092,6 +1112,8 @@ fn sync_overlays(
             Without<SettingsOverlay>,
         ),
     >,
+    mut hud: Query<&mut Visibility, (With<HudText>, Without<ComboText>)>,
+    mut combo_vis: Query<&mut Visibility, (With<ComboText>, Without<ScoreText>)>,
 ) {
     // Phóng nền overlay theo viewport logic hiện tại (AutoMin có thể rộng
     // hơn 1080×1350 trên màn ngang) để phủ kín toàn bộ khung nhìn.
@@ -1147,5 +1169,21 @@ fn sync_overlays(
     };
     for mut vis in &mut newbest {
         *vis = newbest_v;
+    }
+    // HUD thuộc ván đấu: ẩn hẳn ở Menu, hiện ở Playing/Paused/GameOver. Combo
+    // nằm ngoài vòng này — `handle_hud_messages` quản visibility theo ngưỡng
+    // combo ≥ 2, ở đây chỉ ép ẩn khi ở Menu để không hiện chữ combo mẫu lúc mở app.
+    let hud_v = if cur == AppState::Menu {
+        Visibility::Hidden
+    } else {
+        Visibility::Visible
+    };
+    for mut vis in &mut hud {
+        *vis = hud_v;
+    }
+    if cur == AppState::Menu {
+        for mut vis in &mut combo_vis {
+            *vis = Visibility::Hidden;
+        }
     }
 }

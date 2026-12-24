@@ -4,10 +4,15 @@
 //! thì ẩn các ô của slot đó. Plugin không tự quyết định slot trống — chỉ phản
 //! ánh trạng thái core (slot đã đặt trống tới lần refill, §2.1).
 
+use crate::AppState;
 use crate::core_bridge::SessionRes;
 use crate::input::HeldPiece;
 use crate::theme;
 use bevy::prelude::*;
+
+/// Đánh dấu nền slot tray để ẩn cùng các ô mảnh khi ở Menu.
+#[derive(Component)]
+pub struct TrayPanel;
 
 #[derive(Component, Clone, Copy, Debug)]
 pub struct TrayCell {
@@ -28,8 +33,10 @@ impl Plugin for TrayPlugin {
 pub fn spawn_tray(commands: &mut Commands) {
     for &x in &theme::TRAY_SLOT_X {
         commands.spawn((
+            TrayPanel,
             Sprite::from_color(theme::PANEL, Vec2::new(300.0, 200.0)),
             Transform::from_translation(Vec2::new(x, theme::TRAY_Y).extend(-1.0)),
+            Visibility::Hidden,
         ));
     }
     for slot in 0..3 {
@@ -45,10 +52,26 @@ pub fn spawn_tray(commands: &mut Commands) {
 }
 
 fn sync_tray(
+    state: Res<State<AppState>>,
     session: Res<SessionRes>,
     held: Res<HeldPiece>,
     mut cells: Query<(&TrayCell, &mut Sprite, &mut Transform, &mut Visibility)>,
+    mut panels: Query<&mut Visibility, (With<TrayPanel>, Without<TrayCell>)>,
 ) {
+    // Tray thuộc ván đấu: ẩn hẳn ở Menu (nền slot lẫn ô mảnh) — không trông
+    // chờ overlay phủ kín như trước.
+    if *state.get() == AppState::Menu {
+        for mut vis in &mut panels {
+            *vis = Visibility::Hidden;
+        }
+        for (_, _, _, mut vis) in &mut cells {
+            *vis = Visibility::Hidden;
+        }
+        return;
+    }
+    for mut vis in &mut panels {
+        *vis = Visibility::Visible;
+    }
     let held_slot = held.0.as_ref().map(|h| h.slot);
     for (cell, mut sprite, mut transform, mut visibility) in &mut cells {
         let piece = if held_slot == Some(cell.slot) {

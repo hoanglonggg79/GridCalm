@@ -37,12 +37,20 @@ fn default_version() -> u32 {
 fn default_volume() -> f32 {
     1.0
 }
+/// Mặc định landscape vừa màn hình PC phổ thông (1280×720), không khóa tỉ lệ:
+/// người dùng resize/fullscreen tự do, canvas `AutoMin` tự thích nghi.
 fn default_window_width() -> f32 {
-    900.0
+    1280.0
 }
 fn default_window_height() -> f32 {
-    1000.0
+    720.0
 }
+
+/// Cặp kích thước mặc định cũ (900×1000 thời còn cửa sổ dọc): file settings đã
+/// lưu đúng cặp này được nâng lên mặc định landscape mới khi nạp, giữ nguyên
+/// mọi field khác và không đụng `scores.json`. Kích thước người dùng tự chỉnh
+/// (khác cặp này) được tôn trọng nguyên vẹn.
+const LEGACY_DEFAULT_WINDOW: (f32, f32) = (900.0, 1000.0);
 fn default_language() -> String {
     "vi".to_string()
 }
@@ -143,10 +151,15 @@ pub fn scores_path(dir: &Path) -> PathBuf {
 /// Đọc settings từ `dir`; thiếu file → mặc định; file hỏng → đổi tên `.bak`
 /// (giữ một bản) rồi dùng mặc định. Không panic.
 pub fn load_settings(dir: &Path) -> Settings {
-    load_json(&settings_path(dir), |s: &Settings| {
+    let mut settings = load_json(&settings_path(dir), |s: &Settings| {
         s.version == SAVE_VERSION
     })
-    .unwrap_or_default()
+    .unwrap_or_default();
+    if (settings.window_width, settings.window_height) == LEGACY_DEFAULT_WINDOW {
+        settings.window_width = default_window_width();
+        settings.window_height = default_window_height();
+    }
+    settings
 }
 
 /// Đọc scores từ `dir` với cùng quy tắc như [`load_settings`].
@@ -398,8 +411,35 @@ mod tests {
         std::fs::write(settings_path(&dir), r#"{"volume": 0.25}"#).expect("ghi json thiếu field");
         let settings = load_settings(&dir);
         assert_eq!(settings.volume, 0.25);
-        assert_eq!(settings.window_width, 900.0);
+        assert_eq!(settings.window_width, 1280.0);
+        assert_eq!(settings.window_height, 720.0);
         assert_eq!(settings.language, "vi");
         assert!(settings.screen_shake);
+    }
+
+    #[test]
+    fn legacy_portrait_default_migrates_to_landscape() {
+        // File settings từ bản cũ còn nguyên cặp mặc định dọc 900×1000: nạp lên
+        // mặc định landscape mới, giữ các field người dùng đã chỉnh.
+        let dir = temp_dir("legacy-window");
+        std::fs::write(
+            settings_path(&dir),
+            r#"{"version": 1, "volume": 0.25, "window_width": 900.0, "window_height": 1000.0}"#,
+        )
+        .expect("ghi settings bản cũ");
+        let settings = load_settings(&dir);
+        assert_eq!(settings.window_width, 1280.0);
+        assert_eq!(settings.window_height, 720.0);
+        assert_eq!(settings.volume, 0.25);
+
+        // Kích thước người dùng tự chỉnh (khác cặp mặc định cũ) giữ nguyên.
+        std::fs::write(
+            settings_path(&dir),
+            r#"{"version": 1, "window_width": 1440.0, "window_height": 900.0}"#,
+        )
+        .expect("ghi settings đã chỉnh tay");
+        let settings = load_settings(&dir);
+        assert_eq!(settings.window_width, 1440.0);
+        assert_eq!(settings.window_height, 900.0);
     }
 }
