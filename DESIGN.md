@@ -82,7 +82,7 @@ Rust edition 2024, Bevy 0.20.1 theo `Cargo.lock`, tắt feature mặc định, b
 
 - **D-029:** Classic Glossy Bevel thay khối phẳng. `block_art.rs` tạo texture khi khởi động. Bàn navy có 64 ô cố định. HUD có kỷ lục, điểm đếm tăng và nút tạm dừng.
 - `vfx.rs` tạo sóng xoá từ mảnh vừa đặt, dùng lại 64 sprite và 512 hạt. Hiệu ứng không chặn lượt sau. Rung nếu bật và xoá ít nhất hai dòng hoặc combo từ 4.
-- **D-020:** `audio.rs` tổng hợp bốn âm WAV trong RAM: click, đặt, xoá, hết ván. Lượt xoá thay âm đặt bằng âm xoá, tốc độ tăng 0,075 mỗi bậc combo đến 1,6×. [Danh sách file dự kiến](crates/app/assets/sounds/README.md) dành cho đợt tích hợp sau.
+- `audio.rs` nhúng WAV PCM vào executable: click, đặt, xoá, hết ván, bắt đầu ván và nhạc menu lặp. Lượt xoá thay âm đặt bằng âm xoá, tốc độ tăng 0,075 mỗi bậc combo đến 1,6×. Nhạc menu tự dừng khi rời Menu. Các file bổ sung trong thư mục âm thanh chưa được nối vào sự kiện.
 - **D-023–024:** nhúng Be Vietnam Pro (Regular, Bold, BoldItalic). Dùng icon tự vẽ hoặc SVG nhúng có giấy phép, không dùng emoji trong UI.
 
 ### 3.15 Kiểm tra tự động

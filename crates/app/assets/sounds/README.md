@@ -1,6 +1,6 @@
 # Âm thanh cho GridCalm
 
-Đặt các file **ngay cạnh README này** trong `crates/app/assets/sounds/`. Đây là danh sách để chuẩn bị tài nguyên. Hiện `audio.rs` vẫn tự tạo âm thanh; chép file vào đây chưa làm thay đổi âm thanh trong game.
+Các file WAV đã được chuyển đổi và đang được nhúng vào executable từ thư mục này. Các file MP3 được giữ lại làm bản nguồn; build không sử dụng chúng.
 
 ## Sáu file ưu tiên
 
@@ -13,7 +13,7 @@
 | `line_clear.wav` | Xoá hàng/cột, kể cả combo | 0,3–0,7 giây, vẫn dễ nghe ở tốc độ 1,6× |
 | `game_over.wav` | Hết nước đi | 1–2 giây, kết nhẹ |
 
-Bốn file `ui_click`, `block_place`, `line_clear`, `game_over` tương ứng với âm đang tổng hợp. Nhạc menu và âm vào ván cần tích hợp mới. Không cần bộ file combo riêng: game tăng tốc độ phát âm xoá theo chuỗi.
+Bốn file `ui_click`, `block_place`, `line_clear`, `game_over` nối với các sự kiện hiện có. `game_start.wav` phát khi vào ván và `menu_theme.wav` lặp ở Main Menu. Không cần bộ file combo riêng: game tăng tốc độ phát âm xoá theo chuỗi.
 
 ## Tuỳ chọn
 

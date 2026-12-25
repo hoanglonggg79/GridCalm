@@ -42,4 +42,4 @@ File build là `target/release/gridcalm-app.exe`. Workflow Release đổi tên t
 
 - Mã nguồn: [LICENSE](LICENSE). Icon ứng dụng tạo từ `grid.png`.
 - Be Vietnam Pro Regular, Bold và BoldItalic: [SIL Open Font License 1.1](crates/app/assets/fonts/OFL.txt).
-- Texture và hiệu ứng âm thanh hiện tại được tạo bằng code. Bản chạy chưa nạp nhạc hay file âm thanh ngoài.
+- Texture được tạo bằng code; nhạc menu và các SFX chính được nhúng từ `assets/sounds/*.wav` vào executable.
