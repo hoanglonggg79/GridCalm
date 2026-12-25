@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod block_art;
 mod board;
 mod core_bridge;
 mod ghost;
@@ -162,21 +163,21 @@ fn setup(
     let bold_italic = fonts.add(Font::from_bytes(
         include_bytes!("../assets/fonts/BeVietnamPro-BoldItalic.ttf").to_vec(),
     ));
-    board::spawn_board(&mut commands);
-    tray::spawn_tray(&mut commands);
-    ghost::spawn_ghost_pools(&mut commands);
-    audio::load_sfx(&mut commands, &mut audio_assets);
     let (menu_grad, menu_art) = menu_art::load_menu_assets(&mut images);
-    vfx::spawn_vfx_pools(&mut commands, bold.clone());
-    ui::spawn_hud(
-        &mut commands,
-        &loc,
-        regular,
-        bold,
-        bold_italic,
-        &menu_grad,
-        &menu_art,
-    );
+    let block_art = block_art::load(&mut images);
+    board::spawn_board(&mut commands, &block_art);
+    tray::spawn_tray(&mut commands, &block_art);
+    ghost::spawn_ghost_pools(&mut commands, &block_art);
+    audio::load_sfx(&mut commands, &mut audio_assets);
+    vfx::spawn_vfx_pools(&mut commands, bold_italic.clone(), &block_art);
+    let classic_theme = ui::ClassicTheme {
+        regular: regular.clone(),
+        bold: bold.clone(),
+        bold_italic: bold_italic.clone(),
+        block_art: block_art.clone(),
+    };
+    ui::spawn_hud(&mut commands, &loc, classic_theme, &menu_grad, &menu_art);
     commands.insert_resource(menu_grad);
     commands.insert_resource(menu_art);
+    commands.insert_resource(block_art);
 }

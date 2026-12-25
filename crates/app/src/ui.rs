@@ -10,6 +10,7 @@
 
 use crate::AppState;
 use crate::audio::UiClick;
+use crate::block_art::BlockArt;
 use crate::core_bridge::{ComboUpdated, GameOverEv, RestartIntent, ScoreChanged, SessionRes};
 use crate::i18n::Localization;
 use crate::menu_art::{self, MenuArtAssets, MenuGradientRes};
@@ -116,12 +117,25 @@ pub struct GameOverOverlay;
 #[derive(Component)]
 pub struct OverlayPanel;
 
+/// Gói tài nguyên vẽ UI Classic: 3 mặt chữ + texture procedural.
+pub struct ClassicTheme {
+    pub regular: Handle<Font>,
+    pub bold: Handle<Font>,
+    pub bold_italic: Handle<Font>,
+    pub block_art: BlockArt,
+}
+
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SettingsOpen>()
-            .add_systems(Update, (handle_hud_messages, sync_overlays))
+            .add_systems(
+                Update,
+                (handle_hud_messages, sync_overlays)
+                    .chain()
+                    .in_set(crate::core_bridge::Turn::Display),
+            )
             .add_systems(
                 Update,
                 (animate_menu, handle_menu_input, sync_settings_text)
@@ -304,54 +318,72 @@ fn spawn_menu_main_button(
 pub fn spawn_hud(
     commands: &mut Commands,
     loc: &Localization,
-    regular: Handle<Font>,
-    bold: Handle<Font>,
-    bold_italic: Handle<Font>,
+    classic: ClassicTheme,
     menu_grad: &MenuGradientRes,
     menu_art: &MenuArtAssets,
 ) {
-    // Tiêu đề + điểm + combo ở đỉnh canvas, hint ở đáy. Toàn bộ HUD thuộc ván
-    // đấu nên mang `HudText` + `Visibility::Hidden` lúc spawn (app mở ở Menu);
-    // `sync_overlays` hiện chúng khi rời Menu.
-    let mut title = text_entity(
+    let ClassicTheme {
+        regular,
+        bold,
+        bold_italic,
+        block_art,
+    } = classic;
+    for (pos, size, image) in [
+        (Vec2::new(-365., 591.), 58., block_art.crown.clone()),
+        (theme::PAUSE_POS, 80., block_art.tray.clone()),
+    ] {
+        commands.spawn((
+            HudText,
+            Sprite {
+                image,
+                custom_size: Some(Vec2::splat(size)),
+                ..default()
+            },
+            Transform::from_translation(pos.extend(3.)),
+            Visibility::Hidden,
+        ));
+    }
+    for dx in [-10., 10.] {
+        commands.spawn((
+            HudText,
+            Sprite::from_color(Color::WHITE, Vec2::new(10., 36.)),
+            Transform::from_translation((theme::PAUSE_POS + Vec2::X * dx).extend(4.)),
+            Visibility::Hidden,
+        ));
+    }
+    text_entity(
+        commands,
+        bold_italic.clone(),
+        loc.t_fmt("hud.number", &[("score", "0")]),
+        86.,
+        Color::WHITE,
+        Vec3::new(0., 605., 4.),
+    )
+    .insert((
+        ScoreText,
+        HudText,
+        Visibility::Hidden,
+        bevy::sprite::Text2dShadow {
+            offset: Vec2::new(2., -5.),
+            color: Color::srgba(0.02, 0.04, 0.16, 0.5),
+        },
+    ));
+    text_entity(
         commands,
         bold.clone(),
-        loc.t("game.title"),
-        52.0,
-        theme::TEXT_MAIN,
-        Vec3::new(0.0, 622.0, 4.0),
-    );
-    title.insert(HudText).insert(Visibility::Hidden);
-    let mut score = text_entity(
-        commands,
-        bold.clone(),
-        loc.t_fmt("hud.score", &[("score", "0")]),
-        40.0,
-        theme::TEXT_MAIN,
-        Vec3::new(0.0, 560.0, 4.0),
-    );
-    score
-        .insert(ScoreText)
-        .insert(HudText)
-        .insert(Visibility::Hidden);
-    let mut best = text_entity(
-        commands,
-        regular.clone(),
-        loc.t_fmt("hud.best", &[("best", "0")]),
-        28.0,
-        theme::TEXT_DIM,
-        Vec3::new(360.0, 560.0, 4.0),
-    );
-    best.insert(BestText)
-        .insert(HudText)
-        .insert(Visibility::Hidden);
+        loc.t_fmt("hud.number", &[("score", "0")]),
+        35.,
+        Color::srgb_u8(255, 215, 71),
+        Vec3::new(-255., 590., 4.),
+    )
+    .insert((BestText, HudText, Visibility::Hidden));
     let mut combo = text_entity(
         commands,
         bold.clone(),
         loc.t_fmt("hud.combo", &[("combo", "2")]),
-        34.0,
+        24.0,
         theme::ACCENT,
-        Vec3::new(0.0, 518.0, 4.0),
+        Vec3::new(0.0, 539.0, 4.0),
     );
     combo
         .insert(ComboText)
@@ -379,6 +411,16 @@ pub fn spawn_hud(
         Visibility::Hidden,
     ));
     panel.with_children(|parent| {
+        // Thẻ phía sau chữ Tạm dừng.
+        parent.spawn((
+            PauseOverlay,
+            Sprite {
+                image: block_art.card.clone(),
+                custom_size: Some(Vec2::new(620.0, 360.0)),
+                ..default()
+            },
+            Transform::from_translation(Vec3::new(0.0, 0.0, 0.5)),
+        ));
         parent.spawn((
             PauseOverlay,
             Text2d::new(loc.t("pause.title")),
@@ -417,6 +459,16 @@ pub fn spawn_hud(
         Visibility::Hidden,
     ));
     panel.with_children(|parent| {
+        // Thẻ phía sau chữ Game Over.
+        parent.spawn((
+            GameOverOverlay,
+            Sprite {
+                image: block_art.card.clone(),
+                custom_size: Some(Vec2::new(660.0, 440.0)),
+                ..default()
+            },
+            Transform::from_translation(Vec3::new(0.0, 5.0, 0.5)),
+        ));
         parent.spawn((
             GameOverOverlay,
             Text2d::new(loc.t("gameover.title")),
@@ -591,7 +643,11 @@ pub fn spawn_hud(
     settings_root.with_children(|parent| {
         // Thẻ nền modal.
         parent.spawn((
-            Sprite::from_color(Color::srgb(0.11, 0.16, 0.28), Vec2::new(580.0, 560.0)),
+            Sprite {
+                image: block_art.card.clone(),
+                custom_size: Some(Vec2::new(580.0, 560.0)),
+                ..default()
+            },
             Transform::from_xyz(0.0, -10.0, 0.1),
         ));
         // Tiêu đề.
@@ -977,6 +1033,29 @@ fn handle_menu_input(
     }
 }
 
+#[derive(Default)]
+struct ScoreRoll {
+    start: u32,
+    shown: u32,
+    target: u32,
+    elapsed: f32,
+}
+impl ScoreRoll {
+    fn retarget(&mut self, score: u32) {
+        self.start = self.shown;
+        self.target = score;
+        self.elapsed = 0.;
+    }
+
+    fn advance(&mut self, dt: f32) -> u32 {
+        self.elapsed = (self.elapsed + dt).min(0.28);
+        let t = (self.elapsed as f64 / 0.24).min(1.);
+        self.shown =
+            self.start + ((self.target - self.start) as f64 * (1. - (1. - t).powi(3))) as u32;
+        self.shown
+    }
+}
+
 /// HUD chạy theo message gameplay từ `CorePlugin` (§3.5) thay vì poll
 /// `GameSession` mỗi frame: `ScoreChanged`/`ComboUpdated` chỉ phát đúng lúc
 /// điểm/combo đổi sau một nước đặt; `RestartIntent` đặt lại điểm về 0 và ẩn
@@ -989,14 +1068,10 @@ fn handle_hud_messages(
     mut score_msgs: MessageReader<ScoreChanged>,
     mut combo_msgs: MessageReader<ComboUpdated>,
     mut over_msgs: MessageReader<GameOverEv>,
-    mut score: Query<
-        &mut Text2d,
-        (
-            With<ScoreText>,
-            Without<ComboText>,
-            Without<GameOverScoreText>,
-        ),
-    >,
+    time: Res<Time>,
+    state: Res<State<AppState>>,
+    mut roll: Local<ScoreRoll>,
+    mut score: Query<(&mut Text2d, &mut Transform), With<ScoreText>>,
     mut combo: Query<
         (&mut Text2d, &mut Visibility),
         (
@@ -1014,7 +1089,7 @@ fn handle_hud_messages(
         ),
     >,
     mut best: Query<
-        &mut Text2d,
+        (&mut Text2d, Has<HudText>, &mut Transform),
         (
             With<BestText>,
             Without<ScoreText>,
@@ -1026,23 +1101,48 @@ fn handle_hud_messages(
     // Ván mới: điểm 0, ẩn combo (xử lý trước để điểm/combo của ván mới —
     // nếu có cùng frame — ghi đè sau).
     if restart_msgs.read().count() > 0 {
-        let score_text = loc.t_fmt("hud.score", &[("score", "0")]);
-        for mut text in &mut score {
-            text.0 = score_text.clone();
+        *roll = ScoreRoll::default();
+        for (mut text, mut tf) in &mut score {
+            text.0 = loc.t_fmt("hud.number", &[("score", "0")]);
+            tf.scale = Vec3::ONE;
         }
         for (_, mut vis) in &mut combo {
             *vis = Visibility::Hidden;
         }
     }
     for msg in score_msgs.read() {
-        let score_text = loc.t_fmt("hud.score", &[("score", &msg.score.to_string())]);
-        for mut text in &mut score {
-            text.0 = score_text.clone();
+        roll.retarget(msg.score);
+    }
+    if *state.get() != AppState::Paused && roll.elapsed < 0.28 && roll.target > 0 {
+        let value = roll.advance(time.delta_secs());
+        let punch = 1. + 0.12 * (std::f32::consts::PI * roll.elapsed / 0.28).sin();
+        for (mut text, mut tf) in &mut score {
+            let number = loc.t_fmt("hud.number", &[("score", &value.to_string())]);
+            tf.scale = Vec3::splat(punch * (5. / number.len() as f32).min(1.));
+            if text.0 != number {
+                text.0 = number;
+            }
         }
     }
     for msg in combo_msgs.read() {
         // Chỉ hiện COMBO ×n khi combo ≥ 2 (DESIGN §2.4).
         let show = msg.combo >= 2;
+        let mult_whole = msg.multiplier_quarter / 4;
+        let mult_frac = match msg.multiplier_quarter % 4 {
+            1 => "25",
+            2 => "50",
+            3 => "75",
+            _ => "0",
+        };
+        let mult = if mult_frac == "0" {
+            format!("{mult_whole}.0")
+        } else {
+            format!("{mult_whole}.{mult_frac}")
+        };
+        let combo_text = loc.t_fmt(
+            "hud.combo_mult",
+            &[("combo", &msg.combo.to_string()), ("mult", &mult)],
+        );
         for (mut text, mut vis) in &mut combo {
             *vis = if show {
                 Visibility::Visible
@@ -1050,7 +1150,7 @@ fn handle_hud_messages(
                 Visibility::Hidden
             };
             if show {
-                text.0 = loc.t_fmt("hud.combo", &[("combo", &msg.combo.to_string())]);
+                text.0 = combo_text.clone();
             }
         }
     }
@@ -1068,10 +1168,18 @@ fn handle_hud_messages(
     // tại (kỷ lục trong RAM được `PersistencePlugin` cập nhật qua
     // `ScoreChanged`; lấy max ở đây tránh phụ thuộc thứ tự hệ thống).
     let shown_best = scores.scores.classic_best.max(session.0.score());
-    let best_text = loc.t_fmt("hud.best", &[("best", &shown_best.to_string())]);
-    for mut text in &mut best {
-        if text.0 != best_text {
-            text.0 = best_text.clone();
+    for (mut text, hud, mut tf) in &mut best {
+        let value = shown_best.to_string();
+        let label = if hud {
+            loc.t_fmt("hud.number", &[("score", &value)])
+        } else {
+            loc.t_fmt("hud.best", &[("best", &value)])
+        };
+        if text.0 != label {
+            if hud {
+                tf.scale = Vec3::splat((6. / value.len() as f32).min(1.));
+            }
+            text.0 = label;
         }
     }
 }
@@ -1080,110 +1188,79 @@ fn sync_overlays(
     state: Res<State<AppState>>,
     settings_open: Res<SettingsOpen>,
     scores: Res<ScoresRes>,
-    camera: Query<&Camera>,
+    camera: Query<&Projection, With<Camera2d>>,
     mut panels: Query<&mut Sprite, With<OverlayPanel>>,
-    mut pause: Query<&mut Visibility, (With<PauseOverlay>, Without<GameOverOverlay>)>,
-    mut over: Query<&mut Visibility, (With<GameOverOverlay>, Without<PauseOverlay>)>,
-    mut menu: Query<
-        &mut Visibility,
+    mut layers: Query<
         (
+            &mut Visibility,
+            Has<PauseOverlay>,
+            Has<GameOverOverlay>,
+            Has<MenuOverlay>,
+            Has<SettingsOverlay>,
+            Has<NewBestText>,
+            Has<ComboText>,
+        ),
+        Or<(
+            With<PauseOverlay>,
+            With<GameOverOverlay>,
             With<MenuOverlay>,
-            Without<PauseOverlay>,
-            Without<GameOverOverlay>,
-            Without<SettingsOverlay>,
-        ),
-    >,
-    mut settings_vis: Query<
-        &mut Visibility,
-        (
             With<SettingsOverlay>,
-            Without<PauseOverlay>,
-            Without<GameOverOverlay>,
-            Without<MenuOverlay>,
-        ),
-    >,
-    mut newbest: Query<
-        &mut Visibility,
-        (
             With<NewBestText>,
-            Without<PauseOverlay>,
-            Without<GameOverOverlay>,
-            Without<MenuOverlay>,
-            Without<SettingsOverlay>,
-        ),
+            With<HudText>,
+        )>,
     >,
-    mut hud: Query<&mut Visibility, (With<HudText>, Without<ComboText>)>,
-    mut combo_vis: Query<&mut Visibility, (With<ComboText>, Without<ScoreText>)>,
 ) {
-    // Phóng nền overlay theo viewport logic hiện tại (AutoMin có thể rộng
-    // hơn 1080×1350 trên màn ngang) để phủ kín toàn bộ khung nhìn.
-    if let Some(cam) = camera.iter().next() {
-        if let Some(viewport) = cam.logical_viewport_size() {
-            for mut sprite in &mut panels {
-                if sprite.custom_size != Some(viewport) {
-                    sprite.custom_size = Some(viewport);
-                }
+    // Sprite dùng world units, không phải pixel logic của cửa sổ.
+    if let Some(Projection::Orthographic(cam)) = camera.iter().next() {
+        for mut sprite in &mut panels {
+            let size = cam.area.size();
+            if sprite.custom_size != Some(size) {
+                sprite.custom_size = Some(size);
             }
         }
     }
     let cur = *state.get();
-    let pause_v = if cur == AppState::Paused {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
-    for mut vis in &mut pause {
-        *vis = pause_v;
-    }
-    let over_v = if cur == AppState::GameOver {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
-    for mut vis in &mut over {
-        *vis = over_v;
-    }
-    let menu_v = if cur == AppState::Menu {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
-    for mut vis in &mut menu {
-        *vis = menu_v;
-    }
-    let set_v = if cur == AppState::Menu && settings_open.0 {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
-    for mut vis in &mut settings_vis {
-        *vis = set_v;
-    }
-    // "KỶ LỤC MỚI!" chỉ hiện trên overlay Game Over khi ván vừa phá kỷ lục.
-    // Bắt buộc kiểm tra state vì `Visibility::Visible` của entity con ghi đè
-    // `Visibility::Hidden` của entity cha trong Bevy.
-    let newbest_v = if cur == AppState::GameOver && scores.new_best {
-        Visibility::Visible
-    } else {
-        Visibility::Hidden
-    };
-    for mut vis in &mut newbest {
-        *vis = newbest_v;
-    }
-    // HUD thuộc ván đấu: ẩn hẳn ở Menu, hiện ở Playing/Paused/GameOver. Combo
-    // nằm ngoài vòng này — `handle_hud_messages` quản visibility theo ngưỡng
-    // combo ≥ 2, ở đây chỉ ép ẩn khi ở Menu để không hiện chữ combo mẫu lúc mở app.
-    let hud_v = if cur == AppState::Menu {
-        Visibility::Hidden
-    } else {
-        Visibility::Visible
-    };
-    for mut vis in &mut hud {
-        *vis = hud_v;
-    }
-    if cur == AppState::Menu {
-        for mut vis in &mut combo_vis {
-            *vis = Visibility::Hidden;
+    for (mut vis, pause, over, menu, settings, new_best, combo) in &mut layers {
+        if combo && cur != AppState::Menu {
+            continue;
         }
+        let show = if new_best {
+            cur == AppState::GameOver && scores.new_best
+        } else if pause {
+            cur == AppState::Paused
+        } else if over {
+            cur == AppState::GameOver
+        } else if settings {
+            cur == AppState::Menu && settings_open.0
+        } else if menu {
+            cur == AppState::Menu
+        } else {
+            cur != AppState::Menu
+        };
+        *vis = if show {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ScoreRoll;
+
+    #[test]
+    fn score_roll_retargets_without_jumping_and_finishes_at_exact_total() {
+        let mut roll = ScoreRoll::default();
+        roll.retarget(300);
+        let mid = roll.advance(0.06);
+        assert!((1..300).contains(&mid));
+        roll.retarget(302);
+        assert_eq!(roll.advance(0.), mid);
+        for _ in 0..40 {
+            let before = roll.shown;
+            assert!((before..=302).contains(&roll.advance(1. / 144.)));
+        }
+        assert_eq!(roll.shown, 302);
     }
 }

@@ -5,6 +5,7 @@
 //! ánh trạng thái core (slot đã đặt trống tới lần refill, §2.1).
 
 use crate::AppState;
+use crate::block_art::BlockArt;
 use crate::core_bridge::SessionRes;
 use crate::input::HeldPiece;
 use crate::theme;
@@ -25,16 +26,20 @@ pub struct TrayPlugin;
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sync_tray);
+        app.add_systems(Update, sync_tray.in_set(crate::core_bridge::Turn::Display));
     }
 }
 
-/// Spawn nền 3 slot + pool 54 sprite ô (ẩn) một lần (gọi từ `main::setup`).
-pub fn spawn_tray(commands: &mut Commands) {
+/// Spawn nền 3 slot + pool 27 sprite ô (ẩn) một lần (gọi từ `main::setup`).
+pub fn spawn_tray(commands: &mut Commands, art: &BlockArt) {
     for &x in &theme::TRAY_SLOT_X {
         commands.spawn((
             TrayPanel,
-            Sprite::from_color(theme::PANEL, Vec2::new(300.0, 200.0)),
+            Sprite {
+                image: art.tray.clone(),
+                custom_size: Some(Vec2::new(260.0, 272.0)),
+                ..default()
+            },
             Transform::from_translation(Vec2::new(x, theme::TRAY_Y).extend(-1.0)),
             Visibility::Hidden,
         ));
@@ -43,7 +48,11 @@ pub fn spawn_tray(commands: &mut Commands) {
         for index in 0..9 {
             commands.spawn((
                 TrayCell { slot, index },
-                Sprite::from_color(Color::WHITE, Vec2::splat(theme::TRAY_TILE - 8.0)),
+                Sprite {
+                    image: art.empty.clone(),
+                    custom_size: Some(Vec2::splat(theme::TRAY_TILE - 8.0)),
+                    ..default()
+                },
                 Transform::from_translation(Vec3::ZERO),
                 Visibility::Hidden,
             ));
@@ -54,6 +63,7 @@ pub fn spawn_tray(commands: &mut Commands) {
 fn sync_tray(
     state: Res<State<AppState>>,
     session: Res<SessionRes>,
+    art: Res<BlockArt>,
     held: Res<HeldPiece>,
     mut cells: Query<(&TrayCell, &mut Sprite, &mut Transform, &mut Visibility)>,
     mut panels: Query<&mut Visibility, (With<TrayPanel>, Without<TrayCell>)>,
@@ -91,8 +101,13 @@ fn sync_tray(
         let center = theme::tray_cell_center(cell.slot, (cx, cy), shape.w, shape.h);
         transform.translation = center.extend(1.0);
         // Ô tray thu nhỏ theo mảnh dài (vd I5) — xem `theme::tray_tile_size`.
-        sprite.custom_size = Some(Vec2::splat(theme::tray_tile_size(shape.w, shape.h) - 8.0));
-        sprite.color = theme::block_color(piece.color());
+        let size = theme::tray_tile_size(shape.w, shape.h) * theme::BLOCK / theme::TILE;
+        sprite.custom_size = Some(Vec2::splat(size));
+        let target_image = art.block(piece.color());
+        if sprite.image != target_image {
+            sprite.image = target_image;
+        }
+        sprite.color = Color::WHITE;
         *visibility = Visibility::Visible;
     }
 }

@@ -1,7 +1,7 @@
 //! `VfxPlugin` — game juice Phase 4 (DESIGN §3.5, §3.13, §4):
 //! - Tween nảy khối khi đặt (`BoardPopTimers` + `Transform::scale` của `BoardCell`)
 //! - Flash dòng xoá (pool cố định 64 sprite phủ bàn)
-//! - Particle pool mảnh vỡ (128 sprite cố định, tái sử dụng vòng tròn)
+//! - Mảnh vỡ cùng màu, 8 hạt mỗi ô, tái sử dụng vòng tròn
 //! - Floating text `+điểm` / `COMBO ×n` (pool 8 `Text2d` cố định)
 //! - Screen shake nhẹ trên `Camera2d` khi xoá dòng
 //!
@@ -10,6 +10,7 @@
 //! 60/144/240 Hz.
 
 use crate::AppState;
+use crate::block_art::BlockArt;
 use crate::board::BoardCell;
 use crate::core_bridge::{LinesCleared, PiecePlaced, RestartIntent};
 use crate::i18n::Localization;
@@ -17,10 +18,13 @@ use crate::persistence::SettingsRes;
 use crate::theme;
 use bevy::prelude::*;
 use bevy::text::Font;
+use gridcalm_core::piece::ColorId;
 
 const POP_DURATION: f32 = 0.18;
-const FLASH_DURATION: f32 = 0.16;
-const PARTICLE_POOL: usize = 128;
+const FLASH_DURATION: f32 = 0.05;
+const SHRINK: f32 = 0.09;
+const WAVE_STEP: f32 = 0.028;
+const PARTICLE_POOL: usize = 64 * 8;
 const FLOAT_TEXT_POOL: usize = 8;
 
 /// Bộ đếm nảy cho 64 ô bàn (`y * 8 + x`).
@@ -64,6 +68,7 @@ impl VfxCursors {
 pub struct FlashCell {
     pub index: usize,
     pub timer: f32,
+    color: ColorId,
 }
 
 #[derive(Component)]
@@ -89,9 +94,13 @@ pub struct VfxPlugin;
 impl Plugin for VfxPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BoardPopTimers>()
+            .init_resource::<Reward>()
             .init_resource::<CameraShake>()
             .init_resource::<VfxCursors>()
-            .add_systems(Update, handle_vfx_messages)
+            .add_systems(
+                Update,
+                handle_vfx_messages.in_set(crate::core_bridge::Turn::Display),
+            )
             .add_systems(
                 Update,
                 (
@@ -99,6 +108,7 @@ impl Plugin for VfxPlugin {
                     update_flash_cells,
                     update_particles,
                     update_float_texts,
+                    update_reward,
                     update_camera_shake,
                 )
                     .after(handle_vfx_messages)
@@ -109,16 +119,21 @@ impl Plugin for VfxPlugin {
 }
 
 /// Spawn các pool VFX cố định một lần ở Startup (gọi từ `main::setup`).
-pub fn spawn_vfx_pools(commands: &mut Commands, bold_font: Handle<Font>) {
+pub fn spawn_vfx_pools(commands: &mut Commands, bold_font: Handle<Font>, art: &BlockArt) {
     for y in 0..8u8 {
         for x in 0..8u8 {
             let index = (y as usize) * 8 + x as usize;
             commands.spawn((
-                FlashCell { index, timer: 0.0 },
-                Sprite::from_color(
-                    Color::WHITE.with_alpha(0.0),
-                    Vec2::splat(theme::BLOCK + 4.0),
-                ),
+                FlashCell {
+                    index,
+                    timer: 0.0,
+                    color: ColorId::Yellow,
+                },
+                Sprite {
+                    image: art.block(ColorId::Yellow),
+                    custom_size: Some(Vec2::splat(theme::BLOCK)),
+                    ..default()
+                },
                 Transform::from_translation(theme::tile_center(x, y).extend(2.5)),
                 Visibility::Hidden,
             ));
@@ -141,6 +156,7 @@ pub fn spawn_vfx_pools(commands: &mut Commands, bold_font: Handle<Font>) {
         ));
     }
 
+    spawn_reward(commands, bold_font.clone());
     for index in 0..FLOAT_TEXT_POOL {
         commands.spawn((
             FloatText {
@@ -182,6 +198,7 @@ fn next_ring_index(cursor: &mut usize, len: usize) -> usize {
 }
 
 fn handle_vfx_messages(
+    mut reward: ResMut<Reward>,
     loc: Res<Localization>,
     settings: Res<SettingsRes>,
     mut placed_msgs: MessageReader<PiecePlaced>,
@@ -210,6 +227,7 @@ fn handle_vfx_messages(
     >,
 ) {
     if restart_msgs.read().count() > 0 {
+        *reward = Reward::default();
         pop_timers.0 = [0.0; 64];
         *shake = CameraShake::default();
         for (mut f, _, mut vis) in &mut flashes {
@@ -237,40 +255,35 @@ fn handle_vfx_messages(
         }
     }
 
-    let cleared_events: Vec<_> = cleared_msgs.read().cloned().collect();
-    if cleared_events.is_empty() {
-        return;
-    }
-
-    for ev in &cleared_events {
+    for ev in cleared_msgs.read() {
         let outcome = &ev.0;
         let line_count = outcome.lines.line_count();
         let mask = outcome.cells_cleared;
-        let accent = theme::brighten(theme::block_color(outcome.placed_color), 0.35);
+        let placed = &outcome.placed[..outcome.placed_count as usize];
+        let color_at = |i: usize| ColorId::from_u8(ev.1[i]).unwrap_or(outcome.placed_color);
 
         // 1) Flash sáng các ô bị xoá.
-        for (mut flash, mut sprite, mut vis) in &mut flashes {
+        for (mut flash, _, mut vis) in &mut flashes {
             if mask & (1u64 << flash.index) != 0 {
-                flash.timer = FLASH_DURATION;
-                sprite.color = Color::WHITE.with_alpha(0.9);
+                pop_timers.0[flash.index] = 0.;
+                flash.timer = wave_delay(flash.index, placed) + FLASH_DURATION + SHRINK;
+                flash.color = color_at(flash.index);
                 *vis = Visibility::Visible;
             }
         }
 
         // 2) Rung camera nhẹ tỷ lệ theo số dòng xoá (tôn trọng cài đặt tắt rung).
-        if settings.0.screen_shake {
-            let new_intensity = (3.5 + line_count as f32 * 2.5).min(13.0);
+        if settings.0.screen_shake && (line_count >= 2 || outcome.combo >= 4) {
+            let new_intensity = (line_count as f32).clamp(2., 4.);
             if new_intensity >= shake.intensity || shake.timer <= 0.0 {
                 shake.intensity = new_intensity;
-                shake.duration = (0.14 + line_count as f32 * 0.02).min(0.22);
+                shake.duration = 0.15;
                 shake.timer = shake.duration;
             }
         }
 
         // 3) Phát hạt mảnh vỡ từ các ô vừa xoá (tái sử dụng pool cố định, lookup O(1)).
-        let cleared_count = mask.count_ones().max(1);
-        let per_cell = if cleared_count <= 16 { 5 } else { 3 };
-        let mut origins: [Option<Vec2>; PARTICLE_POOL] = [None; PARTICLE_POOL];
+        let mut origins = [None; PARTICLE_POOL];
         let mut sum_pos = Vec2::ZERO;
         let mut pos_count = 0.0f32;
         for y in 0..8u8 {
@@ -279,32 +292,37 @@ fn handle_vfx_messages(
                     let center = theme::tile_center(x, y);
                     sum_pos += center;
                     pos_count += 1.0;
-                    for _ in 0..per_cell {
+                    let i = (y * 8 + x) as usize;
+                    let delay = wave_delay(i, placed) + FLASH_DURATION;
+                    for _ in 0..8 {
                         let slot = next_ring_index(&mut cursors.particle, PARTICLE_POOL);
-                        origins[slot] = Some(center);
+                        origins[slot] = Some((center, delay, color_at(i)));
                     }
                 }
             }
         }
 
         for (mut p, mut sprite, mut tf, mut vis) in &mut particles {
-            if let Some(origin) = origins[p.index] {
+            if let Some((origin, delay, id)) = origins[p.index] {
+                let accent = theme::block_color(id);
                 let angle = cursors.next_f32() * std::f32::consts::TAU;
                 let speed = 130.0 + cursors.next_f32() * 230.0;
                 p.vel = Vec2::new(angle.cos() * speed, angle.sin() * speed + 70.0);
                 p.duration = 0.36 + cursors.next_f32() * 0.18;
-                p.timer = p.duration;
+                p.timer = p.duration + delay;
                 p.base_size = 10.0 + cursors.next_f32() * 10.0;
                 p.base_color = accent;
                 sprite.color = accent;
                 sprite.custom_size = Some(Vec2::splat(p.base_size));
                 tf.translation = origin.extend(3.5);
-                *vis = Visibility::Visible;
+                *vis = Visibility::Hidden;
             }
         }
 
         // 4) Floating text `+điểm` (và `COMBO ×n` nếu combo ≥ 2).
-        let center = if pos_count > 0.0 {
+        let center = if outcome.combo >= 2 || line_count >= 2 {
+            theme::BOARD_CENTER - Vec2::Y * 60.
+        } else if pos_count > 0.0 {
             sum_pos / pos_count
         } else {
             theme::BOARD_CENTER
@@ -314,14 +332,18 @@ fn handle_vfx_messages(
             "vfx.points",
             &[("points", &outcome.points_cleared.to_string())],
         );
-        let combo_slot = if outcome.combo >= 2 {
-            Some((
-                next_ring_index(&mut cursors.float_text, FLOAT_TEXT_POOL),
-                loc.t_fmt("hud.combo", &[("combo", &outcome.combo.to_string())]),
-            ))
-        } else {
-            None
-        };
+        if outcome.combo >= 2 || line_count >= 2 {
+            reward.label = if outcome.combo >= 2 {
+                loc.t_fmt("hud.combo", &[("combo", &outcome.combo.to_string())])
+            } else {
+                loc.t(match line_count {
+                    2 => "vfx.good",
+                    3 => "vfx.great",
+                    _ => "vfx.awesome",
+                })
+            };
+            reward.remaining = 0.92;
+        }
 
         for (mut ft, mut text, mut color, mut tf, mut vis) in &mut floats {
             if ft.index == pts_slot {
@@ -333,17 +355,6 @@ fn handle_vfx_messages(
                 tf.translation = center.extend(6.0);
                 tf.scale = Vec3::ONE;
                 *vis = Visibility::Visible;
-            } else if let Some((slot, ref label)) = combo_slot {
-                if ft.index == slot {
-                    ft.duration = 0.90;
-                    ft.timer = ft.duration;
-                    ft.base_color = theme::ACCENT;
-                    text.0 = label.clone();
-                    color.0 = ft.base_color;
-                    tf.translation = (center + Vec2::new(0.0, 48.0)).extend(6.2);
-                    tf.scale = Vec3::splat(1.12);
-                    *vis = Visibility::Visible;
-                }
             }
         }
     }
@@ -372,21 +383,44 @@ fn update_board_pop(
     }
 }
 
+// Khoảng cách tới ô mới gần nhất cùng hàng hoặc cột (ô giao chỉ nổ một lần).
+fn wave_delay(i: usize, placed: &[(u8, u8)]) -> f32 {
+    let (x, y) = ((i % 8) as u8, (i / 8) as u8);
+    placed
+        .iter()
+        .filter(|&&(a, b)| x == a || y == b)
+        .map(|&(a, b)| x.abs_diff(a) + y.abs_diff(b))
+        .min()
+        .unwrap_or(0) as f32
+        * WAVE_STEP
+}
+
 fn update_flash_cells(
     time: Res<Time>,
-    mut flashes: Query<(&mut FlashCell, &mut Sprite, &mut Visibility)>,
+    art: Res<BlockArt>,
+    session: Res<crate::core_bridge::SessionRes>,
+    mut flashes: Query<(&mut FlashCell, &mut Sprite, &mut Visibility, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
-    for (mut flash, mut sprite, mut vis) in &mut flashes {
+    for (mut flash, mut sprite, mut vis, mut tf) in &mut flashes {
         if flash.timer <= 0.0 {
             continue;
         }
         flash.timer = (flash.timer - dt).max(0.0);
-        if flash.timer <= 0.0 {
+        if flash.timer <= 0.0 || session.0.grid().occupied() & (1 << flash.index) != 0 {
+            flash.timer = 0.;
             *vis = Visibility::Hidden;
         } else {
-            let alpha = (flash.timer / FLASH_DURATION) * 0.9;
-            sprite.color = Color::WHITE.with_alpha(alpha);
+            let t = FLASH_DURATION + SHRINK - flash.timer;
+            let (image, scale) = if t < 0. {
+                (art.block(flash.color), 1.)
+            } else if t < FLASH_DURATION {
+                (art.flash.clone(), 1. + 0.15 * t / FLASH_DURATION)
+            } else {
+                (art.block(flash.color), 1.15 * flash.timer / SHRINK)
+            };
+            sprite.image = image;
+            tf.scale = Vec3::splat(scale);
         }
     }
 }
@@ -405,11 +439,16 @@ fn update_particles(
             *vis = Visibility::Hidden;
             continue;
         }
-        p.vel.y -= 520.0 * dt;
-        tf.translation.x += p.vel.x * dt;
-        tf.translation.y += p.vel.y * dt;
+        if p.timer > p.duration {
+            continue;
+        }
+        *vis = Visibility::Visible;
+        let step = dt.min(p.duration - p.timer);
+        p.vel.y -= 620.0 * step;
+        tf.translation.x += p.vel.x * step;
+        tf.translation.y += p.vel.y * step;
         let k = p.timer / p.duration;
-        sprite.custom_size = Some(Vec2::splat(p.base_size * (0.35 + 0.65 * k)));
+        sprite.custom_size = Some(Vec2::splat(p.base_size * k));
         sprite.color = p.base_color.with_alpha(k);
     }
 }
@@ -439,7 +478,104 @@ fn update_float_texts(
     }
 }
 
+#[derive(Resource, Default)]
+struct Reward {
+    label: String,
+    remaining: f32,
+}
+
+#[derive(Component)]
+struct RewardRoot;
+#[derive(Component)]
+struct RewardOutline;
+#[derive(Component)]
+struct RewardLetter(usize);
+
+// Viền 8 hướng, lớp trên tô gradient theo ký tự. Tái dùng cả cụm khi nối combo.
+fn spawn_reward(commands: &mut Commands, font: Handle<Font>) {
+    let style = TextFont {
+        font: font.into(),
+        font_size: FontSize::Px(68.),
+        ..default()
+    };
+    commands
+        .spawn((RewardRoot, Transform::default(), Visibility::Hidden))
+        .with_children(|root| {
+            for i in 0..8 {
+                let delta = Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4) * 5.;
+                root.spawn((
+                    RewardOutline,
+                    Text2d::default(),
+                    style.clone(),
+                    TextLayout::justify(Justify::Center),
+                    TextColor(Color::srgb_u8(100, 40, 12)),
+                    Transform::from_translation(delta.extend(0.)),
+                ));
+            }
+            root.spawn((
+                Text2d::default(),
+                style.clone(),
+                TextLayout::justify(Justify::Center),
+                Transform::from_xyz(0., 0., 0.2),
+            ))
+            .with_children(|line| {
+                // COMBO × + tối đa 10 chữ số u32.
+                for i in 0..18 {
+                    line.spawn((
+                        RewardLetter(i),
+                        TextSpan::default(),
+                        style.clone(),
+                        TextColor::default(),
+                    ));
+                }
+            });
+        });
+}
+
+fn update_reward(
+    time: Res<Time>,
+    mut reward: ResMut<Reward>,
+    mut root: Single<(&mut Transform, &mut Visibility), With<RewardRoot>>,
+    mut stroke: Query<(&mut Text2d, &mut TextColor), With<RewardOutline>>,
+    mut letters: Query<(&RewardLetter, &mut TextSpan, &mut TextColor), Without<RewardOutline>>,
+) {
+    let (tf, vis) = &mut *root;
+    if reward.remaining <= 0. {
+        **vis = Visibility::Hidden;
+        return;
+    }
+    let fresh = reward.remaining == 0.92;
+    reward.remaining = (reward.remaining - time.delta_secs()).max(0.);
+    let elapsed = 0.92 - reward.remaining;
+    **vis = Visibility::Visible;
+    tf.translation = (theme::BOARD_CENTER + Vec2::Y * (10. + elapsed * 112.)).extend(6.5);
+    let width_scale = (13. / reward.label.chars().count() as f32).min(1.);
+    tf.scale = Vec3::splat(width_scale * pop_scale(elapsed / 0.24));
+    let alpha = (reward.remaining / 0.35).min(1.);
+    if !fresh && alpha >= 1. {
+        return;
+    }
+    for (mut text, mut color) in &mut stroke {
+        if fresh {
+            text.0.clone_from(&reward.label);
+        }
+        color.0.set_alpha(alpha);
+    }
+    let last = reward.label.chars().count().saturating_sub(1).max(1) as f32;
+    for (letter, mut span, mut color) in &mut letters {
+        if fresh {
+            span.0.clear();
+            if let Some(c) = reward.label.chars().nth(letter.0) {
+                span.0.push(c);
+            }
+        }
+        let t = (letter.0 as f32 / last).min(1.);
+        color.0 = Color::srgba(1., 0.95 - 0.43 * t, 0.30 - 0.24 * t, alpha);
+    }
+}
+
 fn update_camera_shake(
+    window: Single<&Window>,
     time: Res<Time>,
     mut shake: ResMut<CameraShake>,
     mut camera: Query<&mut Transform, With<Camera2d>>,
@@ -460,7 +596,9 @@ fn update_camera_shake(
     } else {
         0.0
     };
-    let amp = shake.intensity * k;
+    let units_per_pixel = (theme::CANVAS_MIN_HEIGHT / window.height().max(1.))
+        .max(theme::CANVAS_MIN_WIDTH / window.width().max(1.));
+    let amp = shake.intensity * k * units_per_pixel;
     let phase = (shake.duration - shake.timer) * 65.0;
     let ox = phase.sin() * amp;
     let oy = (phase * 1.37).cos() * amp;
@@ -481,6 +619,16 @@ fn reset_camera_offset(mut camera: Query<&mut Transform, With<Camera2d>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wave_spreads_both_ways_from_placed_cells() {
+        let placed = [(3, 3), (4, 3)];
+        assert_eq!(wave_delay(27, &placed), 0.);
+        assert_eq!(wave_delay(26, &placed), WAVE_STEP);
+        assert_eq!(wave_delay(29, &placed), WAVE_STEP);
+        assert_eq!(wave_delay(3, &placed), 3. * WAVE_STEP);
+        assert_eq!(wave_delay(60, &placed), 4. * WAVE_STEP);
+    }
 
     #[test]
     fn pop_scale_starts_small_overshoots_and_settles() {

@@ -28,12 +28,22 @@ pub struct RestartIntent;
 #[derive(Message, Clone, Debug)]
 pub struct PiecePlaced(pub MoveOutcome);
 
+/// Màu trước khi đặt: ô trống thuộc vùng xóa lấy màu mảnh vừa đặt.
 #[derive(Message, Clone, Debug)]
-pub struct LinesCleared(pub MoveOutcome);
+pub struct LinesCleared(pub MoveOutcome, pub [u8; 64]);
+
+#[derive(SystemSet, Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum Turn {
+    Input,
+    Apply,
+    Display,
+}
 
 #[derive(Message, Clone, Copy, Debug)]
 pub struct ComboUpdated {
     pub combo: u32,
+    /// Hệ số combo nhân 4 (`4..=12` ↔ ×1.0..×3.0, DESIGN §2.4) sau nước đi này.
+    pub multiplier_quarter: u32,
 }
 
 #[derive(Message, Clone, Copy, Debug)]
@@ -59,7 +69,8 @@ pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(SessionRes(GameSession::new(random_seed())))
+        app.configure_sets(Update, (Turn::Input, Turn::Apply, Turn::Display).chain())
+            .insert_resource(SessionRes(GameSession::new(random_seed())))
             .add_message::<PlaceIntent>()
             .add_message::<RestartIntent>()
             .add_message::<PiecePlaced>()
@@ -70,10 +81,12 @@ impl Plugin for CorePlugin {
             .add_message::<GameOverEv>()
             .add_systems(
                 Update,
-                handle_place_intent.run_if(in_state(AppState::Playing)),
+                handle_place_intent
+                    .in_set(Turn::Apply)
+                    .run_if(in_state(AppState::Playing)),
             )
             // Restart chỉ được phát ở Game Over — không gate theo state.
-            .add_systems(Update, handle_restart_intent);
+            .add_systems(Update, handle_restart_intent.in_set(Turn::Apply));
     }
 }
 
@@ -89,6 +102,7 @@ fn handle_place_intent(
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     for intent in intents.read() {
+        let previous_colors = *session.0.grid().colors();
         let Ok(outcome) = session.0.place(intent.slot, intent.x, intent.y) else {
             // Input chỉ phát intent khi preview hợp lệ; lệch nhau thì bỏ qua, không sửa bàn.
             continue;
@@ -98,10 +112,11 @@ fn handle_place_intent(
             refill_w.write(TrayRefilled);
         }
         if outcome.lines.line_count() > 0 {
-            cleared_w.write(LinesCleared(outcome.clone()));
+            cleared_w.write(LinesCleared(outcome.clone(), previous_colors));
         }
         combo_w.write(ComboUpdated {
             combo: outcome.combo,
+            multiplier_quarter: outcome.combo_multiplier_quarter,
         });
         score_w.write(ScoreChanged { score });
         placed_w.write(PiecePlaced(outcome.clone()));

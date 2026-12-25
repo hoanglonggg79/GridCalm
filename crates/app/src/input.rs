@@ -19,6 +19,7 @@ use bevy::window::{WindowFocused, WindowMode};
 /// Đang cầm mảnh nào, neo theo đơn vị ô (`anchor` = điểm cầm trong bbox mảnh).
 #[derive(Clone, Debug)]
 pub struct Held {
+    pub touch: Option<u64>,
     pub slot: usize,
     pub anchor: (f32, f32),
     /// Vị trí con trỏ (thế giới) lúc nhấn — để phân biệt click thuần với kéo.
@@ -47,13 +48,19 @@ impl Plugin for DragDropPlugin {
             .init_resource::<CursorWorld>()
             .add_systems(
                 Update,
-                (handle_input, handle_focus_lost).run_if(in_state(AppState::Playing)),
+                (handle_input, handle_focus_lost)
+                    .chain()
+                    .in_set(crate::core_bridge::Turn::Input)
+                    .run_if(in_state(AppState::Playing)),
             )
             .add_systems(
                 Update,
                 handle_resume_keys.run_if(in_state(AppState::Paused)),
             )
-            .add_systems(Update, handle_global_keys);
+            .add_systems(
+                Update,
+                handle_global_keys.in_set(crate::core_bridge::Turn::Input),
+            );
     }
 }
 
@@ -69,6 +76,7 @@ pub fn cursor_world(
 }
 
 fn handle_input(
+    touches: Res<Touches>,
     keys: Res<ButtonInput<KeyCode>>,
     mut mouse: MessageReader<MouseButtonInput>,
     mut place_w: MessageWriter<PlaceIntent>,
@@ -80,6 +88,54 @@ fn handle_input(
     window: Single<&Window>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
+    // Cảm ứng: theo đúng một ngón. Dùng cùng điểm đã nâng cho preview và thả.
+    if let Some((cam, tf)) = camera.as_deref().copied() {
+        let world_at = |pos| cam.viewport_to_world_2d(tf, pos).ok();
+        if held.0.is_none() {
+            for t in touches.iter_just_pressed() {
+                let Some(pos) = world_at(t.start_position()) else {
+                    continue;
+                };
+                if pause_hit(pos) {
+                    click_w.write(UiClick);
+                    next_state.set(AppState::Paused);
+                    mouse.clear();
+                    return;
+                }
+                if let Some((slot, anchor)) = theme::tray_hit(pos, session.0.tray().slots()) {
+                    held.0 = Some(Held {
+                        touch: Some(t.id()),
+                        slot,
+                        anchor,
+                        press_pos: pos,
+                        moved: true,
+                        click_locked: false,
+                    });
+                    break;
+                }
+            }
+        }
+        if let Some(h) = &held.0
+            && let Some(id) = h.touch
+        {
+            mouse.clear();
+            let active = touches.get_pressed(id);
+            cursor.0 = active
+                .or_else(|| touches.get_released(id))
+                .and_then(|t| world_at(t.position()))
+                .map(|p| p + Vec2::Y * theme::TILE);
+            if active.is_none() || keys.just_pressed(KeyCode::Escape) {
+                if touches.just_released(id)
+                    && !keys.just_pressed(KeyCode::Escape)
+                    && let Some((x, y)) = cursor.0.and_then(|p| drop_candidate(&session.0, h, p))
+                {
+                    place_w.write(PlaceIntent { slot: h.slot, x, y });
+                }
+                held.0 = None;
+            }
+            return;
+        }
+    }
     cursor.0 = cursor_world(camera, window);
     let world = cursor.0;
     // Đọc hết message chuột vào buffer cục bộ: `read()` tiêu thụ message, nên
@@ -128,8 +184,9 @@ fn handle_input(
                     if let Some(piece) = session.0.tray().get(i) {
                         let s = piece.shape();
                         held.0 = Some(Held {
+                            touch: None,
                             slot: i,
-                            anchor: ((s.w as f32 - 1.0) * 0.5, (s.h as f32 - 1.0) * 0.5),
+                            anchor: (s.w as f32 * 0.5, s.h as f32 * 0.5),
                             press_pos: pos,
                             moved: false,
                             click_locked: true,
@@ -141,13 +198,25 @@ fn handle_input(
     }
 
     for event in &mouse_events {
-        let Some(pos) = world else { continue };
+        let Some(pos) = world else {
+            if event.button == MouseButton::Left && event.state == ButtonState::Released {
+                held.0 = None;
+            }
+            continue;
+        };
         match (event.button, event.state) {
             (MouseButton::Left, ButtonState::Pressed) => {
+                if pause_hit(pos) {
+                    held.0 = None;
+                    click_w.write(UiClick);
+                    next_state.set(AppState::Paused);
+                    return;
+                }
                 if held.0.is_none() {
                     // Nhấn lên mảnh trong tray → cầm với anchor theo ô đã bấm.
                     if let Some((slot, anchor)) = theme::tray_hit(pos, session.0.tray().slots()) {
                         held.0 = Some(Held {
+                            touch: None,
                             slot,
                             anchor,
                             press_pos: pos,
@@ -200,14 +269,24 @@ fn handle_focus_lost(
 
 /// Ở `Paused`: Esc/P chơi tiếp (§3.7). Input gameplay không chạy ở trạng thái này.
 fn handle_resume_keys(
+    mouse: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
     keys: Res<ButtonInput<KeyCode>>,
     mut click_w: MessageWriter<UiClick>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyP) {
+    if mouse.just_pressed(MouseButton::Left)
+        || touches.any_just_pressed()
+        || keys.just_pressed(KeyCode::Escape)
+        || keys.just_pressed(KeyCode::KeyP)
+    {
         click_w.write(UiClick);
         next_state.set(AppState::Playing);
     }
+}
+
+fn pause_hit(pos: Vec2) -> bool {
+    (pos - theme::PAUSE_POS).abs().max_element() <= 44.
 }
 
 /// Phím toàn cục: `F11` fullscreen (§3.6) và `R` chơi lại ở Game Over (§3.7).

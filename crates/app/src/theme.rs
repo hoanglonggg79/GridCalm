@@ -15,21 +15,20 @@ pub const CANVAS_MIN_HEIGHT: f32 = 1350.0;
 /// Kích thước một ô trên bàn (world units).
 pub const TILE: f32 = 96.0;
 /// Kích thước khối vẽ (nhỏ hơn TILE để lộ rãnh lưới).
-pub const BLOCK: f32 = 88.0;
+pub const BLOCK: f32 = 92.0;
 /// Tâm bàn cờ.
 pub const BOARD_CENTER: Vec2 = Vec2::new(0.0, 110.0);
 /// Góc trên-trái của bàn cờ trong toạ độ thế giới.
 pub const BOARD_ORIGIN: Vec2 = Vec2::new(-384.0, 494.0);
 
 /// Kích thước một ô mảnh trong tray (nhỏ hơn ô bàn).
-pub const TRAY_TILE: f32 = 64.0;
+pub const TRAY_TILE: f32 = 52.0;
 /// Tâm 3 slot tray.
-pub const TRAY_Y: f32 = -440.0;
+pub const TRAY_Y: f32 = -445.0;
 pub const TRAY_SLOT_X: [f32; 3] = [-270.0, 0.0, 270.0];
 
-pub const BG: Color = Color::srgb(0.086, 0.106, 0.153);
-pub const PANEL: Color = Color::srgb(0.125, 0.153, 0.216);
-pub const CELL_EMPTY: Color = Color::srgb(0.165, 0.196, 0.271);
+pub const PAUSE_POS: Vec2 = Vec2::new(355., 590.);
+pub const BG: Color = Color::srgb_u8(40, 62, 111);
 pub const TEXT_MAIN: Color = Color::srgb(0.925, 0.937, 0.965);
 pub const TEXT_DIM: Color = Color::srgb(0.62, 0.67, 0.78);
 pub const ACCENT: Color = Color::srgb(0.98, 0.72, 0.25);
@@ -38,13 +37,13 @@ pub const OVERLAY: Color = Color::srgba(0.04, 0.055, 0.09, 0.72);
 /// Màu khối theo `ColorId` — một palette mặc định duy nhất ở v1 (D-021).
 pub fn block_color(id: ColorId) -> Color {
     match id {
-        ColorId::Red => Color::srgb(0.93, 0.35, 0.38),
-        ColorId::Orange => Color::srgb(0.95, 0.58, 0.22),
-        ColorId::Yellow => Color::srgb(0.96, 0.80, 0.28),
-        ColorId::Green => Color::srgb(0.32, 0.78, 0.45),
-        ColorId::Cyan => Color::srgb(0.25, 0.78, 0.84),
-        ColorId::Blue => Color::srgb(0.32, 0.52, 0.94),
-        ColorId::Purple => Color::srgb(0.64, 0.42, 0.92),
+        ColorId::Red => Color::srgb_u8(255, 83, 99),
+        ColorId::Orange => Color::srgb_u8(255, 142, 36),
+        ColorId::Yellow => Color::srgb_u8(255, 210, 34),
+        ColorId::Green => Color::srgb_u8(146, 225, 46),
+        ColorId::Cyan => Color::srgb_u8(22, 219, 197),
+        ColorId::Blue => Color::srgb_u8(54, 152, 255),
+        ColorId::Purple => Color::srgb_u8(179, 119, 255),
     }
 }
 
@@ -88,12 +87,10 @@ pub fn world_to_tile(world: Vec2) -> (f32, f32) {
     )
 }
 
-/// Kích thước ô trong tray cho một mảnh `w × h`, thu nhỏ khi cần để mảnh
-/// luôn vừa panel slot (300×200) và không tràn sang slot bên cạnh (cách
-/// nhau 270): mảnh 5 ô (`I5H`/`I5V`) dùng ô nhỏ hơn 64 mặc định.
+/// Mỗi slot 260×272, kể cả thanh dọc 5 ô vẫn hiển thị ở 50%.
 pub fn tray_tile_size(w: u8, h: u8) -> f32 {
     const TRAY_MAX_W: f32 = 256.0;
-    const TRAY_MAX_H: f32 = 176.0;
+    const TRAY_MAX_H: f32 = 240.0;
     let w = w.max(1) as f32;
     let h = h.max(1) as f32;
     TRAY_TILE.min(TRAY_MAX_W / w).min(TRAY_MAX_H / h)
@@ -173,15 +170,15 @@ mod tests {
 
     #[test]
     fn tray_tile_size_shrinks_for_five_cell_pieces() {
-        // Mảnh nhỏ giữ nguyên 64; thanh 5 thu nhỏ để vừa slot và không tràn.
+        // Mảnh nhỏ giữ nguyên 52; thanh 5 thu nhỏ để vừa slot và không tràn.
         assert_eq!(tray_tile_size(2, 1), TRAY_TILE);
         assert!(
             tray_tile_size(5, 1) * 5.0 < 270.0,
             "I5H không tràn sang slot kề"
         );
         assert!(
-            tray_tile_size(1, 5) * 5.0 <= 200.0,
-            "I5V vừa chiều cao panel 200"
+            tray_tile_size(1, 5) * 5.0 <= 240.0,
+            "I5V vừa chiều cao panel"
         );
     }
 

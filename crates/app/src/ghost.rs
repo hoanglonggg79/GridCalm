@@ -5,6 +5,7 @@
 //! `GameSession::preview` để xác nhận đặt được — thứ người chơi thấy chính là
 //! thứ được đặt (§3.7). Pool cố định 9 + 9 sprite, không cấp phát mỗi frame.
 
+use crate::block_art::BlockArt;
 use crate::core_bridge::SessionRes;
 use crate::input::{CursorWorld, Held, HeldPiece};
 use crate::theme;
@@ -26,7 +27,10 @@ pub struct GhostPlugin;
 
 impl Plugin for GhostPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (sync_ghost, sync_held_piece));
+        app.add_systems(
+            Update,
+            (sync_ghost, sync_held_piece).in_set(crate::core_bridge::Turn::Display),
+        );
     }
 }
 
@@ -49,11 +53,16 @@ pub fn drop_candidate(
 }
 
 /// Spawn pool ghost (mờ) + pool mảnh đang cầm, đều ẩn lúc đầu (gọi từ `main::setup`).
-pub fn spawn_ghost_pools(commands: &mut Commands) {
+pub fn spawn_ghost_pools(commands: &mut Commands, art: &BlockArt) {
     for index in 0..9 {
         commands.spawn((
             GhostCell { index },
-            Sprite::from_color(Color::WHITE.with_alpha(0.35), Vec2::splat(theme::BLOCK)),
+            Sprite {
+                image: art.empty.clone(),
+                custom_size: Some(Vec2::splat(theme::BLOCK)),
+                color: Color::WHITE.with_alpha(0.35),
+                ..default()
+            },
             Transform::from_translation(Vec3::ZERO),
             Visibility::Hidden,
         ));
@@ -61,7 +70,11 @@ pub fn spawn_ghost_pools(commands: &mut Commands) {
     for index in 0..9 {
         commands.spawn((
             HeldCell { index },
-            Sprite::from_color(Color::WHITE, Vec2::splat(theme::BLOCK)),
+            Sprite {
+                image: art.empty.clone(),
+                custom_size: Some(Vec2::splat(theme::BLOCK)),
+                ..default()
+            },
             Transform::from_translation(Vec3::ZERO),
             Visibility::Hidden,
         ));
@@ -70,6 +83,7 @@ pub fn spawn_ghost_pools(commands: &mut Commands) {
 
 fn sync_ghost(
     session: Res<SessionRes>,
+    art: Res<BlockArt>,
     held: Res<HeldPiece>,
     cursor: Res<CursorWorld>,
     mut ghosts: Query<
@@ -98,12 +112,16 @@ fn sync_ghost(
         return;
     };
     let shape = piece.shape();
+    let target = art.block(piece.color());
     for (cell, mut sprite, mut transform, mut vis) in &mut ghosts {
         match shape.cells().get(cell.index) {
             Some(&(cx, cy)) => {
                 let center = theme::tile_center(ox as u8 + cx, oy as u8 + cy);
                 transform.translation = center.extend(2.0);
-                sprite.color = theme::block_color(piece.color()).with_alpha(0.35);
+                if sprite.image != target {
+                    sprite.image = target.clone();
+                }
+                sprite.color = Color::WHITE.with_alpha(0.45);
                 *vis = Visibility::Visible;
             }
             None => *vis = Visibility::Hidden,
@@ -113,6 +131,7 @@ fn sync_ghost(
 
 fn sync_held_piece(
     session: Res<SessionRes>,
+    art: Res<BlockArt>,
     held: Res<HeldPiece>,
     cursor: Res<CursorWorld>,
     mut cells: Query<(&HeldCell, &mut Sprite, &mut Transform, &mut Visibility), Without<GhostCell>>,
@@ -130,8 +149,9 @@ fn sync_held_piece(
         return;
     };
     let shape = piece.shape();
+    let target = art.block(piece.color());
 
-    // Bám ô đích khi ứng viên hợp lệ để thả; ngược lại bám tự do theo con trỏ (§3.7).
+    // Mảnh theo con trỏ, ghost bám ô đích; chỉ snap mảnh đỏ khi va chạm.
     // Ứng viên resolve được nhưng va chạm vẫn bám lưới — nhưng mảnh được nhuộm
     // đỏ để báo "không đặt được ở đây" thay vì trông như đặt hợp lệ (§3.8).
     let snapped_origin = resolve_drop_origin(theme::world_to_tile(pos), h.anchor, shape.w, shape.h)
@@ -143,7 +163,7 @@ fn sync_held_piece(
             *vis = Visibility::Hidden;
             continue;
         };
-        let center = match snapped_origin {
+        let center = match snapped_origin.filter(|_| invalid_snap) {
             Some((ox, oy)) => theme::tile_center(ox + cx, oy + cy),
             None => {
                 // Góc trên-trái bbox tự do = con trỏ − anchor (theo đơn vị ô).
@@ -156,11 +176,56 @@ fn sync_held_piece(
             }
         };
         transform.translation = center.extend(3.0);
+        if sprite.image != target {
+            sprite.image = target.clone();
+        }
         sprite.color = if invalid_snap {
-            theme::invalid_tint(theme::block_color(piece.color()))
+            theme::invalid_tint(Color::WHITE)
+        } else if snapped_origin.is_some() {
+            Color::WHITE.with_alpha(0.60)
         } else {
-            theme::block_color(piece.color())
+            Color::WHITE
         };
         *vis = Visibility::Visible;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_grab_keeps_each_cell_under_pointer_at_both_board_edges() {
+        for seed in 0..32 {
+            let game = GameSession::new(seed);
+            for slot in 0..3 {
+                let piece = game.tray().get(slot).unwrap();
+                let shape = piece.shape();
+                for &(dx, dy) in shape.cells() {
+                    let press_pos = theme::tray_cell_center(slot, (dx, dy), shape.w, shape.h);
+                    let (grabbed, anchor) =
+                        theme::tray_hit(press_pos, game.tray().slots()).unwrap();
+                    assert_eq!(grabbed, slot);
+                    let held = Held {
+                        slot,
+                        anchor,
+                        press_pos,
+                        touch: None,
+                        moved: true,
+                        click_locked: false,
+                    };
+                    for (x, y) in [(0, 0), (8 - shape.w, 8 - shape.h)] {
+                        let pointer = theme::tile_center(x + dx, y + dy);
+                        let (ox, oy) = drop_candidate(&game, &held, pointer).unwrap();
+                        let outcome = game.clone().place(slot, ox, oy).unwrap();
+                        assert!(
+                            outcome.placed[..outcome.placed_count as usize]
+                                .contains(&(x + dx, y + dy))
+                        );
+                        assert_eq!((ox, oy), (x as u32, y as u32));
+                    }
+                }
+            }
+        }
     }
 }

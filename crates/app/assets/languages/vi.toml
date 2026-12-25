@@ -9,9 +9,11 @@ code = "vi"
 title = "GRIDCALM"
 
 [hud]
+number = "{score}"
 score = "ĐIỂM {score}"
 best = "Kỷ lục {best}"
 combo = "COMBO ×{combo}"
+combo_mult = "COMBO ×{combo} · HỆ SỐ ×{mult}"
 hint = "Kéo khối thả vào bàn · hoặc nhấn 1/2/3 rồi click để đặt · Esc: huỷ / tạm dừng"
 
 [menu]
@@ -33,7 +35,7 @@ close = "Đóng"
 
 [pause]
 title = "Tạm dừng"
-hint = "Nhấn Esc hoặc P để chơi tiếp"
+hint = "Nhấn Esc, P hoặc chạm để chơi tiếp"
 
 [gameover]
 title = "Hết nước đi!"
@@ -42,7 +44,15 @@ newbest = "KỶ LỤC MỚI!"
 restart = "Nhấn R để chơi lại"
 
 [vfx]
+good = "Hay lắm!"
+great = "Tuyệt vời!"
+awesome = "Xuất sắc!"
 points = "+{points}"
+clear_1 = "+{points} · Xoá 1 dòng"
+clear_rows = "+{points} · Xoá {rows} hàng"
+clear_cols = "+{points} · Xoá {cols} cột"
+clear_both = "+{points} · Xoá {rows} hàng + {cols} cột"
+combo_broken = "Đứt chuỗi combo"
 
 [fonttest]
 # Chuỗi kiểm tra glyph tiếng Việt theo DESIGN §3.14 — không hiển thị, chỉ để test bao phủ font.

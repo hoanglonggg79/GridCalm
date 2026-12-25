@@ -96,6 +96,8 @@ mod tests {
         for key in [
             "game.title",
             "hud.score",
+            "hud.number",
+            "hud.combo_mult",
             "hud.best",
             "hud.combo",
             "hud.hint",
@@ -119,6 +121,9 @@ mod tests {
             "gameover.newbest",
             "gameover.restart",
             "vfx.points",
+            "vfx.good",
+            "vfx.great",
+            "vfx.awesome",
         ] {
             assert_ne!(
                 loc.t(key),

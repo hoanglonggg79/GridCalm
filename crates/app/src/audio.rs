@@ -19,7 +19,6 @@ pub struct UiClick;
 pub struct SfxAssets {
     pub place: Handle<AudioSource>,
     pub clear: Handle<AudioSource>,
-    pub combo: Handle<AudioSource>,
     pub gameover: Handle<AudioSource>,
     pub click: Handle<AudioSource>,
 }
@@ -35,7 +34,8 @@ impl Plugin for AudioPlugin {
                 sfx_on_clear,
                 sfx_on_game_over,
                 sfx_on_ui_click,
-            ),
+            )
+                .in_set(crate::core_bridge::Turn::Display),
         );
     }
 }
@@ -68,17 +68,6 @@ pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
         .into(),
     });
 
-    let combo = assets.add(AudioSource {
-        bytes: synthesize_wav(SR, 0.24, |t, dur| {
-            let p = t / dur;
-            let env = (1.0 - p).powi(2) * (t / 0.005).min(1.0);
-            let base = (std::f32::consts::TAU * 659.25 * t).sin();
-            let over = (std::f32::consts::TAU * 987.77 * t).sin() * 0.45;
-            (base + over) * env * 0.30
-        })
-        .into(),
-    });
-
     let mut gameover_phase = 0.0f32;
     let gameover = assets.add(AudioSource {
         bytes: synthesize_wav(SR, 0.42, |t, dur| {
@@ -103,7 +92,6 @@ pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
     commands.insert_resource(SfxAssets {
         place,
         clear,
-        combo,
         gameover,
         click,
     });
@@ -152,12 +140,7 @@ fn sfx_on_clear(
     let Some(sfx) = sfx else { return };
     for msg in msgs.read() {
         let pitch = combo_pitch(msg.0.combo);
-        let handle = if msg.0.combo >= 2 {
-            sfx.combo.clone()
-        } else {
-            sfx.clear.clone()
-        };
-        spawn_sfx(&mut commands, handle, settings.0.volume, pitch);
+        spawn_sfx(&mut commands, sfx.clear.clone(), settings.0.volume, pitch);
     }
 }
 

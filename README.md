@@ -7,8 +7,8 @@ Game puzzle xếp khối **8×8** nhẹ, sạch, thư giãn cho **Windows PC** �
 - Bàn cờ `8×8`, tray 3 mảnh, xoá hàng & cột đồng thời (xử lý đúng ô giao nhau).
 - Combo streak (giữ chuỗi trong 3 lượt đặt kế tiếp), hệ số tăng dần tới ×3.0.
 - Spawner có kiểm soát theo tier (Warm-up / Standard / Pressure) + kiểm tra solvable bằng DFS.
-- Ghost preview + highlight hàng/cột sắp xoá + báo đỏ khi va chạm.
-- Hiệu ứng game juice: pop tween, flash dòng xoá, particle pool cố định, floating text `+điểm` / `COMBO ×n`, screen shake nhẹ (có thể tắt trong cài đặt).
+- Bàn navy, khối bóng vát cạnh, bóng mờ khi kéo và viền sáng báo trước hàng/cột sắp xoá. Khối cũ trên dòng đổi tạm sang màu mảnh đang cầm.
+- Điểm đếm tăng dần, hiệu ứng xoá lan từ điểm đặt, mảnh vỡ cùng màu, chữ khen và combo, rung nhẹ có thể tắt trong cài đặt.
 - Âm thanh SFX tổng hợp trực tiếp trong RAM (đặt, xoá, combo tăng pitch, game over, click UI) — không phụ thuộc file âm thanh ngoài.
 - Tự động tạm dừng khi mất focus cửa sổ (alt-tab).
 - Giao diện **tiếng Việt** với font **Be Vietnam Pro** (nhúng sẵn trong `.exe`).
@@ -19,10 +19,11 @@ Game puzzle xếp khối **8×8** nhẹ, sạch, thư giãn cho **Windows PC** �
 | Thao tác | Phím / Chuột |
 |---|---|
 | Kéo-thả mảnh | Nhấn giữ chuột trái vào mảnh trong tray → thả lên bàn |
+| Cảm ứng Windows | Kéo mảnh từ khay; vị trí đặt được nâng lên một ô so với ngón tay |
 | Click-to-pick (touchpad) | Click mảnh để cầm → click lên bàn để đặt |
 | Chọn nhanh slot | `1` / `2` / `3` |
 | Huỷ cầm mảnh | `Esc` hoặc chuột phải |
-| Tạm dừng / Chơi tiếp | `Esc` (khi không cầm mảnh) hoặc `P` |
+| Tạm dừng / Chơi tiếp | Nút góc phải phía trên bàn, `Esc` (khi không cầm mảnh) hoặc `P`; nhấn/chạm màn hình tạm dừng để tiếp tục |
 | Chơi lại (Game Over) | `R` |
 | Toàn màn hình | `F11` |
 

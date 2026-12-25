@@ -1,7 +1,7 @@
 # GridCalm — Tài liệu thiết kế & chuẩn kỹ thuật
 
-> **Trạng thái:** Draft v0.5 — Phase 5 hoàn tất: ẩn console release (`windows_subsystem = "windows"`), `icon.ico` đa kích thước (16/32/48/64/128/256, nguồn `grid.png`) nhúng qua `build.rs` + `winresource`, workflow đóng gói `release.yml` xuất `GridCalm-v*-win-x64.zip`, `README.md` đầy đủ; toàn bộ font + `vi.toml` + SFX đã nhúng sẵn trong 1 file `.exe`
-> **Ngày tạo:** 2026-12-22 · **Cập nhật:** 2026-12-23 · **Nền tảng:** Windows PC · chuột + bàn phím
+> **Trạng thái:** Draft v0.6 — Classic Glossy Bevel (D-029). Đã có pipeline đóng gói; nghiệm thu DX12 còn mở (R-8, D-028).
+> **Ngày tạo:** 2026-12-22 · **Cập nhật:** 2026-12-25 · **Nền tảng:** Windows PC · chuột + bàn phím
 > **Stack:** Rust + Bevy (2D) · workspace `gridcalm-core` (thuần Rust) + `gridcalm-app` (Bevy)
 > **Phạm vi v1:** GridCalm · chỉ Classic, không Undo, UI tiếng Việt (D-015, D-017…D-019)
 
@@ -55,7 +55,7 @@ GridCalm là game puzzle xếp khối 8×8 lấy cảm hứng từ **Block Blast
 - Điều khiển: kéo-thả chuột, click-chọn/click-đặt, phím `1/2/3`, `Esc`/chuột phải, `R` (chơi lại), `P`/`Esc` (pause), `F11` (fullscreen). **Không Undo.**
 - Lưu `settings.json` + `scores.json` vào `%APPDATA%\GridCalm\`.
 - **UI tiếng Việt**: chuỗi nằm trong `vi.toml` nhúng sẵn và đi qua `t(key)`; loader động `.\languages\*.toml` đã có hạ tầng chuẩn bị nhưng làm sau v1 (§3.17).
-- Hình ảnh: khối màu phẳng + bo góc procedural (không asset ảnh cho gạch), một palette mặc định.
+- Hình ảnh: nền navy tối, khối Glossy Bevel 7 màu, texture procedural nhúng qua code, một palette mặc định (D-029).
 - Âm thanh: SFX placeholder tổng hợp bằng code; thay dần bằng asset CC0/tự làm đặt trong `assets/sounds/` khi có.
 - Đóng gói Windows x64: icon `.ico`, ẩn console, 1 file `.exe`/zip chạy được.
 
@@ -298,7 +298,7 @@ Chuột/phím
 
 - **Không gian ảo cố định:** thiết kế trên canvas logic `1080×1350` (tỉ lệ 4:5), gốc toạ độ ở tâm bàn cờ/tâm canvas. Board `8×96 = 768` đơn vị, căn giữa theo chiều ngang; tray + HUD bố trí trong phần còn lại.
 - **Camera:** dùng `OrthographicProjection` với `ScalingMode::AutoMin { min_width: 1080.0, min_height: 1350.0 }` trên camera 2D. Bevy tự scale theo cửa sổ logic → không cần tự tính lại `tile_size` khi `WindowResized`, không méo, không cắt; DPI 125%/150%/200% và 4K được Bevy xử lý qua logical pixels/scale factor. (Tên component `Camera2d`/`Projection` tuỳ phiên bản Bevy — đối chiếu khi code.)
-- **Màn hình rộng (16:9):** phần dư hai bên là chỗ đặt HUD (điểm, kỷ lục, nút Pause/Menu); màn hình hẹp/cao thì HUD gọn phía trên. Layout responsive theo bề rộng khả dụng (kiểm tra qua `Camera::logical_viewport_size()`), không hard-code vị trí theo pixel cửa sổ.
+- **HUD Classic:** cụm kỷ lục với vương miện vàng bên trái, điểm trắng Bold Italic có bóng ở giữa, nút Pause phẳng bên phải. Bám mép trên bàn ở mọi tỉ lệ. Đếm điểm 240 ms, nảy nhẹ 280 ms; chạm/click để chơi tiếp khi tạm dừng.
 - **Chuyển toạ độ chuột:** `viewport_to_world_2d(camera_transform, cursor_pos)` → world → toạ độ ô: `tile = (world − board_origin) / TILE_SIZE + (8.0, 8.0)` (Float, có thể ngoài `[0,8]`). Lưu ý chữ ký hàm trả `Option`/`Result` tuỳ phiên bản Bevy.
 - **Sắc nét:** với khối bo góc kiểu vector: sinh texture bo góc một lần lúc khởi động ở độ phân giải cao (hoặc dùng shader SDF) thay vì phóng to ảnh nhỏ; nếu chọn pixel art thì `ImagePlugin::default_nearest()`. Chọn một hướng và ghi vào `theme.rs`.
 - **Cửa sổ:** mặc định `Windowed` `1280×720` (landscape vừa màn hình PC), min size `800×450`; **không khóa tỉ lệ khung hình** — không ép 16:9 hay 9:16, resize tự do và `AutoMin` thích nghi mọi tỉ lệ (16:10, 21:9, 4:3, cửa sổ nhỏ); `F11` toggle `BorderlessFullscreen` ↔ `Windowed`; lưu kích thước + trạng thái fullscreen vào settings. File settings cũ còn đúng cặp mặc định dọc `900×1000` được nâng lên `1280×720` khi nạp (giữ các field khác); kích thước tự chỉnh giữ nguyên.
@@ -310,12 +310,12 @@ Hai kiểu thao tác **cùng tồn tại, không cần chế độ riêng**:
 **Trạng thái cầm mảnh:** `Idle` → `Held { slot, anchor, drag_origin, moved }` → (`Placed` | `Idle`).
 
 - **Bắt đầu:** nhấn chuột trái lên mảnh trong tray (slot còn mảnh) → `Held`. `anchor` = vị trí ô (theo đơn vị ô, có thể lẻ) của mảnh dưới con trỏ **tại lúc nhấn** — tức giữ nguyên offset ô đã bấm. Với mảnh bất đối xứng (chữ L, T…), ô người chơi bấm sẽ nằm nguyên dưới con trỏ → không bị "nhảy" khi cầm.
-- **Đang cầm:** mảnh vẽ đúng dưới con trỏ, **không có offset kiểu ngón tay** của bản mobile.
+- **Đang cầm:** từ khay 50–54% lên kích thước thật 100%. Chuột giữ nguyên điểm cầm; với cảm ứng trên Windows, nâng điểm đặt lên 1 ô phía trên ngón tay. Cùng điểm này cho hình, ghost và lúc thả. Chỉ theo dõi ngón tay bắt đầu kéo, hủy khi mất focus.
 - **Thả chuột (mouse up):**
   - Nếu con trỏ đang ở vị trí đặt hợp lệ → `PlaceIntent` (đặt ngay).
   - Nếu chuột **chưa di chuyển** kể từ lúc nhấn (click thuần, ngưỡng ~`6 px` logic) → chuyển sang trạng thái **click-to-pick đã khóa**: mảnh vẫn dính con trỏ; **click trái lần nữa** ở vị trí hợp lệ để đặt; click vào chỗ không hợp lệ thì giữ nguyên (không đặt, không mất mảnh).
   - Nếu đã kéo mà thả ở vị trí không hợp lệ → mảnh trở về tray (không phạt).
-- **Chọn bằng phím `1/2/3`:** cầm mảnh ở slot tương ứng; khi cầm kiểu này (không có điểm nhấn ban đầu), `anchor` = **tâm bounding box của mảnh** (`(w−1)/2, (h−1)/2` theo đơn vị ô) → mảnh căn giữa dưới con trỏ.
+- **Chọn bằng phím `1/2/3`:** cầm mảnh ở slot tương ứng; khi cầm kiểu này (không có điểm nhấn ban đầu), `anchor` = **tâm bounding box của mảnh** (`w/2, h/2` theo đơn vị ô) → mảnh căn giữa dưới con trỏ.
 - **Hủy:** `Esc` hoặc chuột phải khi đang cầm → mảnh về tray, về `Idle`. Khi không cầm mảnh: `Esc`/`P` = pause.
 - **Phím khác:** `R` = chơi lại khi Game Over; `F11` fullscreen. **Không có phím Undo** (Q4).
 - **Quy tắc xung đột:** `Esc` ưu tiên hủy cầm mảnh; chỉ khi `Idle` mới mở pause. Không xử lý input gameplay khi đang `Paused`/`GameOver` (trừ phím tắt tương ứng).
@@ -337,7 +337,7 @@ ngược lại → ứng viên (ix, iy); còn phải qua shape.can_place(occupie
 
 - Khi đang cầm mảnh và con trỏ ở ô cho ra `session.preview(slot, x, y) = Some(p)`:
   - Vẽ **ghost**: các ô của mảnh tại vị trí đặt, cùng màu, alpha ~0.35 (hoặc viền sáng) — phân biệt rõ với khối thật.
-  - **Highlight mọi hàng/cột sẽ bị xoá** (`p.lines`): phủ sáng nhẹ toàn bộ hàng/cột đó + có thể phát sáng nhẹ viền ô.
+  - **Highlight mọi hàng/cột sẽ bị xoá**: viền sáng màu khối đang kéo, đổi tạm các khối cũ cùng dòng sang màu đó; không sửa `Grid`. Khi hủy hoặc đổi vị trí, lấy lại màu thật từ core.
 - Khi vị trí **không hợp lệ**: không vẽ ghost (hoặc ghost đỏ mờ ở vị trí ứng viên nếu trong bàn — chọn một kiểu, thống nhất toàn game `[ĐỀ XUẤT: ẩn ghost + viền đỏ nhẹ quanh ô đang trỏ nếu nằm trong bàn]`).
 
 ### 3.9 Spawner — thuật toán sinh khối
@@ -447,7 +447,9 @@ dev = ["bevy/dynamic_linking"]   # CHỈ bật khi dev; release build không b�
 ### 3.13 Hiệu năng, animation & asset
 
 - **Không dùng `FixedUpdate` cho gameplay hay hiệu ứng.** Gameplay thuần sự kiện (không physics); animation dùng `time.delta_secs()` để mượt như nhau trên 60/144/240 Hz.
-- **Entity & hiệu ứng:** bàn cờ = 64 sprite cố định (đổi màu/độ hiện), tray = tối đa 3 nhóm sprite con, ghost = tối đa 9 sprite; **không spawn/despawn hàng loạt mỗi lần xoá dòng**. Mảnh vỡ/hạt dùng pool cố định (~128–256 entity) bật/tắt + tween; flash dòng xoá bằng sprite phủ mờ dần ~150 ms, logic xoá bàn vẫn tức thì.
+- **Bàn Classic:** khung chàm đậm bo góc, ô `#1B2848` có rãnh mỏng, không viền trắng. Khối Glossy Bevel sáng trên/trái, tối dưới/phải, mặt bóng hơi lõm. Tạo texture một lần lúc khởi động.
+- **Xóa theo sóng:** core xóa đồng thời theo §2.2; app giữ màu cũ trước `place`, phủ 64 sprite tạm, lan từ ô mới gần nhất cùng hàng/cột với độ trễ 28 ms/ô. Ô giao nổ một lần. Flash trắng 50 ms, scale 1 → 1.15 → 0, 8 hạt cùng màu/ô chịu trọng lực, pool 512 hạt. Không chặn lượt tiếp theo.
+- **Phản hồi:** khi xóa ≥2 dòng hoặc combo ≥2, chữ khen tiếng Việt hoặc COMBO nổi ở tâm, viền đậm, gradient vàng–cam, nảy rồi bay lên và mờ dần. Rung 2–4 px logic trong 150 ms khi xóa ≥2 dòng hoặc combo ≥4 nếu bật. Dùng một SFX xóa tăng pitch theo combo, giới hạn từ combo 9.
 - **Tween:** tự viết component nhỏ (`Tween { from, to, t, dur, ease }`) + hệ thống cập nhật; chỉ thêm crate ngoài nếu thật sự cần và tương thích bản Bevy đã pin. Screen shake cực nhẹ, tắt được trong settings.
 - **Âm thanh `[CHỐT: Q6]`:** SFX ngắn (đặt, xoá, combo, game over, click UI), pitch tăng theo combo (chỉnh `speed` của `AudioSink`). Giai đoạn đầu **tổng hợp bằng code** (sin/click) làm placeholder; khi có asset CC0/tự làm thì thả vào `assets/sounds/`, ghi nguồn/license và đổi nguồn phát trong `audio.rs` — logic game không đổi. Nhạc nền: sau v1.
 - **Mất focus (alt-tab):** bắt event `WindowFocused`; v1 tự pause khi mất focus (mặc định bật).
@@ -484,7 +486,9 @@ dev = ["bevy/dynamic_linking"]   # CHỈ bật khi dev; release build không b�
 ### 3.16 Đóng gói Windows
 
 - `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` ở `main.rs` để release không hiện console; icon `.exe` qua `winresource` (`build.rs`), icon cửa sổ/taskbar set lúc runtime.
-- Mặc định backend render trên Windows là **DirectX 12** (`Backends::DX12`, vẫn tôn trọng `WGPU_BACKEND` nếu người dùng tự đặt) để tránh crash driver Vulkan `igvk64.dll` trên các máy Intel HD/UHD đời cũ (D-025). **Lưu ý lỗi đã biết (R-8 / D-027):** trên Bevy `0.20.0`/`0.20.1`, backend DX12 dính regression **Bevy Issue #26509** khiến `Sprite` bị mất texture (`menu_grad`, nút 3D, icon), lệch vị trí hoặc cắt cụt batch (do `wgpu`/`naga` sinh sai shader cho `sprite_material`). Trên máy test Intel hiện tại cả `WGPU_BACKEND=vulkan` lẫn `WGPU_BACKEND=gl` đều không khởi chạy được, nên không thể né bằng cách đổi backend.
+- Windows mặc định DX12 để tránh lỗi Vulkan trên Intel HD 620 (D-025), tôn trọng `WGPU_BACKEND`. Khi tái hiện lỗi sprite (R-8), thử hai lần riêng biệt trên cùng bản build: `WGPU_BACKEND=dx12` và `WGPU_DX12_COMPILER=dxc`, sau đó `WGPU_DX12_COMPILER=fxc`. DXC động cần `dxcompiler.dll`; kiểm tra log fallback, không suy ra compiler thực tế chỉ từ biến môi trường.
+- Tiêu chí: kiểm tra ảnh Menu, đủ 64 ô, khay, HUD và hiệu ứng trên máy đích. Nếu vẫn lỗi: **chờ Bevy phát hành bản stable có bản vá, không downgrade**. Chỉ nâng sau khi kiểm tra lại cùng tình huống; không vá shader runtime hoặc dùng nhánh dev (D-028).
+- **Kiểm thử 2026-12-25 — chưa đạt:** Windows 10, Intel HD Graphics 620 (31.0.101.2146), DX12, 1280×720, Bevy 0.20.1. Bản dev kiểm thử dùng biên dịch pipeline đồng bộ để chụp ảnh, dữ liệu riêng và sự kiện xóa mô phỏng. Log xác nhận chạy riêng FXC và DXC động (cần thêm thư mục x64 của Windows SDK 10.0.26100.0 vào `PATH` cho tiến trình thử). Cả hai: nền nút Menu lệch khỏi chữ, khung bàn lệch xuống phải, hàng cuối chỉ có 4/8 ô, khay và biểu tượng HUD hiển thị sai. Giữ R-8 mở, chờ bản vá theo D-028.
 - Release: asset nhúng (hoặc `assets/` cạnh `.exe` nếu chưa nhúng), không còn phụ thuộc `bevy_dylib`. Đóng gói zip portable `GridCalm-v0.1.0-win-x64.zip` (khuyến nghị v1); installer (Inno Setup/WiX) tuỳ chọn (Q12).
 - **Test trên máy Windows sạch** không cài Rust/VS: giải nén → chạy → chơi → kiểm tra save trong `%APPDATA%\GridCalm\`. SmartScreen/AV có thể cảnh báo exe chưa ký ("Unknown publisher") — ghi chú trong README, code signing tính sau.
 
@@ -550,7 +554,7 @@ Tất cả câu hỏi mở ảnh hưởng tới v1 (Q1–Q6, **Q12**) đã chố
 | R-5 | Lỗi luật dòng giao nhau / wrap-around / Game Over sai lúc | Cao | Test hồi quy §3.15; một hàm `any_move_available()` duy nhất |
 | R-6 | Save hỏng hoặc không ghi được | Trung bình | `%APPDATA%` + ghi atomic + version + fallback `.bak` + không panic |
 | R-7 | SmartScreen cảnh báo exe chưa ký; bản quyền asset/tên | Thấp–Cao | Ghi chú README; cân nhắc code signing; tên riêng, asset CC0/OFL/tự làm + LICENSE |
-| R-8 | **Bevy 0.20.0/0.20.1 + DX12** làm lỗi render `Sprite` (Issue #26509): mất toàn bộ texture `Image` (`menu_art`), lệch nền `PANEL`, mất ô hàng cuối bàn cờ; đồng thời máy Intel cũ không chạy được Vulkan (`igvk64.dll`) hay GL | **Cao (blocker UI)** | Thử `WGPU_DX12_COMPILER=dxc`/`fxc`; hướng bền vững: hạ Bevy xuống `0.19.x` (không dính #26509) — tránh patch shader runtime dễ vỡ hoặc git dependency nhánh dev không ổn định. Kèm theo: ẩn hẳn bàn cờ/tray/HUD khi ở `AppState::Menu`, cửa sổ mặc định landscape `1280×720` không khóa tỉ lệ (không ép 16:9/9:16, `AutoMin` lo mọi màn PC) và đăng ký thêm `BeVietnamPro-BoldItalic.ttf` — đã sửa 3 mục UI này, blocker DX12 vẫn mở |
+| R-8 | Mất/lệch sprite trên DX12 (theo dõi Bevy #26509), Vulkan/GL không khả dụng trên máy tham chiếu | Cao | D-028: thử WGPU theo §3.16. Nếu thất bại, chờ Bevy vá; không hạ phiên bản. Chỉ đóng sau khi kiểm chứng render. |
 
 ---
 
@@ -575,7 +579,9 @@ Tất cả câu hỏi mở ảnh hưởng tới v1 (Q1–Q6, **Q12**) đã chố
 | D-024 | 2026-12-23 | **Nghiêm cấm emoji Unicode trong mọi UI** (nút/menu/HUD/overlay/floating text, kể cả chuỗi `vi.toml`); biểu tượng chỉ dùng **SVG pack nhúng local** (vd Lucide Icons, kèm LICENSE vào `assets/icons/`) hoặc **tự thiết kế bằng code** (procedural sprite/mesh trong `theme.rs`). Glyph typographic thường (`×`, `·`) được phép nếu thuộc vùng phủ của font nhúng | Emoji không nằm trong Be Vietnam Pro ⇒ ô vuông/trống, render lệch theo máy và phá nét sắc DPI; SVG/procedural nhất quán, chuyên nghiệp, kiểm chứng được (§3.14) | **Chốt** |
 | D-025 | 2026-12-23 | Trên Windows, `RenderPlugin` mặc định dùng **`Backends::DX12`** (vẫn ưu tiên `Backends::from_env()` / `WGPU_BACKEND` nếu người dùng tự đặt) | Tránh crash `0xc0000005` trong `igvk64.dll` trên máy Intel HD Graphics 620 driver cũ (30.0.101.3111) khi `wgpu` mặc định khởi tạo Vulkan; bản release ẩn console nên người chơi sẽ thấy app tắt im re (§3.16) | **Chốt** |
 | D-026 | 2026-12-23 | Chốt **Q12**: phát hành v1 dưới dạng **zip portable** (`GridCalm.exe` + tài liệu/giấy phép và các thư mục dữ liệu đi kèm nếu có), chưa làm installer và chưa code signing (ghi chú SmartScreen trong `README.md`) | Đơn giản, chạy ngay không cần quyền admin, khớp `release.yml` (§3.16) | **Chốt** |
-| D-027 | 2026-12-23 | Ghi nhận lỗi **Bevy 0.20.1 + DX12** (Issue #26509): khi chạy bản đóng gói `GridCalm-v0.1.2-win-x64` bằng DX12, toàn bộ `Sprite` dùng texture `Image` của Menu (nền gradient HSL, nút 3D `Classic`/`Setting`/`Exit`, icon SDF trắng) biến mất; mảng nền `PANEL` bị lệch xuống dưới-phải, hàng 7 bàn cờ mất 4/8 ô, chỉ `Text2d` hiển thị đúng. Test thực tế trên máy người dùng: `WGPU_BACKEND=vulkan` và `WGPU_BACKEND=gl` đều không khởi chạy được, chỉ DX12 lên | Lỗi từ engine (`wgpu`/`naga` + bindless `sprite_material` của Bevy 0.20 trên DX12), không phải lỗi phần cứng. Đang cân nhắc hạ Bevy về `0.19.x` (ưu tiên) thay vì patch shader runtime hay trỏ git commit nhánh dev. Kèm việc phải sửa thêm trong UI — **đã sửa**: ẩn hẳn bàn cờ/tray/HUD khi ở `AppState::Menu` (marker `BoardPanel`/`TrayPanel`/`HudText`, không trông chờ overlay phủ kín); cửa sổ mặc định `1280×720` cho PC, **không khóa tỉ lệ** kể cả 16:9 (chốt lại: chỉ cần vừa màn hình thiết bị PC, `AutoMin` lo 16:9/16:10/21:9/4:3 khi resize/fullscreen, min `800×450`, settings cũ `900×1000` tự nâng khi nạp); font italic: đăng ký `BeVietnamPro-BoldItalic.ttf` và dùng thẳng handle đó cho chữ nghiêng vì handle trong Bevy 0.20 là family alias 1 mặt chữ nên `FontStyle::Italic` trên handle Bold không chuyển mặt được (xem R-8, §3.16) | **Đang mở** (blocker DX12; 3 mục UI kèm theo đã đóng) |
+| D-027 | 2026-12-23 | Bản v0.1.2 trên Intel HD 620: mất texture Menu, lệch panel, thiếu 4 ô hàng cuối qua DX12; Vulkan và GL không chạy. | Đã ẩn bàn/khay/HUD ở Menu, dùng BoldItalic thật, cửa sổ mặc định 1280×720, tối thiểu 800×450, resize tự do. | Hướng xử lý thay bởi D-028 |
+| D-028 | 2026-12-25 | Giữ Bevy 0.20.1; thử tham số WGPU DX12 theo §3.16. Nếu vẫn lỗi, chờ Bevy cập nhật bản vá chính thức, **không downgrade**. | Tách quyết định kỹ thuật khỏi việc nghiệm thu hình ảnh R-8. | Chốt |
+| D-029 | 2026-12-25 | Classic dùng Glossy Bevel, bàn navy, HUD điểm động, ghost đổi màu dòng, khay thu nhỏ, kéo cảm ứng có offset và hiệu ứng sóng §3.13. | Thay phần hình ảnh phẳng của D-020; giữ luật core và điều khiển chuột chính xác. | Chốt |
 
 ---
 
