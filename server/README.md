@@ -14,7 +14,7 @@
 Thay URL dòng đầu bằng Worker của bạn. Dùng PowerShell 7 hoặc Windows PowerShell với `Invoke-RestMethod`. Mã ghép nối có thể bắt đầu bằng số 0.
 
 ```powershell
-$api = 'https://gridcalm.hoanglonggg79.workers.dev/'
+$api = 'https://gridcalm.hoanglonggg79.workers.dev'
 $login = Invoke-RestMethod -Method Post -Uri "$api/auth/start"
 Write-Host "Mã ghép nối: $($login.pairing_code)"
 Start-Process $login.login_url

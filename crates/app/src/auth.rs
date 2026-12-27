@@ -27,6 +27,7 @@ pub enum View {
     #[default]
     Guest,
     Busy,
+    Cancelling,
     Pairing(String),
     SignedIn {
         name: String,
@@ -58,14 +59,18 @@ impl Auth {
             View::Pairing(_) => Action::Cancel,
             View::SignedIn { .. } | View::LogoutFailed => Action::Logout,
             View::Offline => Action::Check,
-            View::Busy => return,
+            View::Busy | View::Cancelling => return,
         };
         self.view = if self
             .commands
             .as_ref()
             .is_some_and(|tx| tx.send(action).is_ok())
         {
-            View::Busy
+            if matches!(self.view, View::Pairing(_)) {
+                View::Cancelling
+            } else {
+                View::Busy
+            }
         } else {
             View::Failed("auth.failed")
         };
@@ -76,6 +81,12 @@ fn receive(mut auth: ResMut<Auth>) {
     let Some(events) = &auth.events else { return };
     let next = events.lock().unwrap().try_recv();
     match next {
+        // Kết quả /me hoặc /poll có thể đến trước khi worker xử lý lệnh huỷ.
+        Ok(view) if matches!(auth.view, View::Cancelling) => {
+            if matches!(view, View::Guest | View::LogoutFailed) {
+                auth.view = view;
+            }
+        }
         Ok(view) => auth.view = view,
         Err(mpsc::TryRecvError::Disconnected) => {
             auth.events = None;
@@ -164,6 +175,12 @@ fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<View>) {
             }
             Action::Login => match login(&agent, &inbox, &updates, |url| open::that(url)) {
                 Ok(session) => {
+                    if !matches!(inbox.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                        token = Some(session.access_token);
+                        saved = false;
+                        action = Action::Cancel;
+                        continue;
+                    }
                     saved = store::save(&session.access_token);
                     token = Some(session.access_token);
                     profile(&agent, &mut token, saved)
@@ -171,17 +188,7 @@ fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<View>) {
                 Err(view) => view,
             },
             // Nếu người chơi huỷ trong lúc đọc /me, thu hồi luôn phiên vừa nhận.
-            Action::Logout | Action::Cancel => {
-                if token.is_none()
-                    || (token.as_deref().is_some_and(|t| logout(&agent, t))
-                        && (!saved || store::clear()))
-                {
-                    token = None;
-                    View::Guest
-                } else {
-                    View::LogoutFailed
-                }
-            }
+            Action::Logout | Action::Cancel => end_session(&agent, &mut token, saved),
         };
         if updates.send(view).is_err() {
             break;
@@ -219,6 +226,17 @@ fn profile(agent: &ureq::Agent, token: &mut Option<String>, saved: bool) -> View
         }
         _ => View::Offline,
     }
+}
+
+fn end_session(agent: &ureq::Agent, token: &mut Option<String>, saved: bool) -> View {
+    let Some(value) = token.as_deref() else {
+        return View::Guest;
+    };
+    if !logout(agent, value) || (saved && !store::clear()) {
+        return View::LogoutFailed;
+    }
+    *token = None;
+    View::Guest
 }
 
 fn logout(agent: &ureq::Agent, token: &str) -> bool {
@@ -278,14 +296,7 @@ fn login(
             202 => continue,
             403 => return Err(View::Failed("auth.denied")),
             410 => return Err(View::Failed("auth.expired")),
-            200 => {
-                let session: Session = response.body_mut().read_json().map_err(|_| failed())?;
-                if !matches!(inbox.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                    logout(agent, &session.access_token);
-                    return Err(View::Guest);
-                }
-                return Ok(session);
-            }
+            200 => return response.body_mut().read_json().map_err(|_| failed()),
             _ => return Err(failed()),
         }
     }
@@ -326,10 +337,11 @@ mod tests {
                 "Bearer offline" => (503, serde_json::Value::Null),
                 _ => (401, serde_json::Value::Null),
             },
-            ("POST", "/auth/logout") => {
-                assert_eq!(req.headers()["authorization"], "Bearer session");
-                (200, serde_json::json!({"ok": true}))
-            }
+            ("POST", "/auth/logout") => match req.headers()["authorization"].to_str().unwrap() {
+                "Bearer session" => (200, serde_json::json!({"ok": true})),
+                "Bearer offline" => (503, serde_json::Value::Null),
+                _ => panic!("unexpected token"),
+            },
             _ => panic!("unexpected request"),
         };
         Ok(Response::builder()
@@ -363,7 +375,52 @@ mod tests {
         assert!(
             matches!(profile(&agent, &mut token, false), View::SignedIn {name, ..} if name == "Long")
         );
-        assert!(logout(&agent, token.as_deref().unwrap()));
+        assert!(matches!(end_session(&agent, &mut token, false), View::Guest));
+        assert!(token.is_none());
+    }
+
+    #[test]
+    fn cancel_ignores_late_profile_until_logout_finishes() {
+        let (commands, inbox) = mpsc::channel();
+        let (updates, events) = mpsc::channel();
+        let mut app = App::new();
+        app.insert_resource(Auth {
+            view: View::Pairing("001234".into()),
+            commands: Some(commands),
+            events: Some(Mutex::new(events)),
+        })
+        .add_systems(PreUpdate, receive);
+        app.world_mut().resource_mut::<Auth>().activate();
+        assert!(matches!(inbox.try_recv(), Ok(Action::Cancel)));
+        updates
+            .send(View::SignedIn {
+                name: "Long".into(),
+                saved: true,
+            })
+            .unwrap();
+        app.update();
+        let view = &app.world().resource::<Auth>().view;
+        assert!(matches!(view, View::Cancelling));
+        updates.send(View::LogoutFailed).unwrap();
+        app.update();
+        let view = &app.world().resource::<Auth>().view;
+        assert!(matches!(view, View::LogoutFailed));
+        app.world_mut().resource_mut::<Auth>().activate();
+        assert!(matches!(inbox.try_recv(), Ok(Action::Logout)));
+    }
+
+    #[test]
+    fn cancel_keeps_token_for_retry_when_logout_fails() {
+        let agent = ureq::Agent::config_builder()
+            .middleware(mock_worker)
+            .build()
+            .into();
+        let mut token = Some("offline".to_owned());
+        assert!(matches!(
+            end_session(&agent, &mut token, false),
+            View::LogoutFailed
+        ));
+        assert_eq!(token.as_deref(), Some("offline"));
     }
 
     #[test]

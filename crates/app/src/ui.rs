@@ -986,7 +986,7 @@ fn sync_account(
     }
     let (status, action) = match &auth.view {
         View::Guest => (String::new(), "auth.login"),
-        View::Busy => (String::new(), "auth.busy"),
+        View::Busy | View::Cancelling => (String::new(), "auth.busy"),
         View::Pairing(code) => (loc.t_fmt("auth.code", &[("code", code)]), "auth.cancel"),
         View::SignedIn { name, saved } => {
             let mut chars = name.split_whitespace().collect::<Vec<_>>().join(" ");

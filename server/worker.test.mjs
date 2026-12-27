@@ -48,7 +48,7 @@ test('Form giữ Origin khi gửi mã lần đầu và khi nhập lại', async 
 });
 
 test('Google → D1: PKCE, cookie, nhận phiên một lần, cùng user khi đăng nhập lại, logout', async t => {
-  let challenge;
+  let challenge, name;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (url === 'https://oauth2.googleapis.com/token') {
       const verifier = options.body.get('code_verifier');
@@ -57,10 +57,11 @@ test('Google → D1: PKCE, cookie, nhận phiên một lần, cùng user khi đ�
     }
     assert.equal(url, 'https://openidconnect.googleapis.com/v1/userinfo');
     assert.equal(options.headers.Authorization, 'Bearer google-test');
-    return Response.json({ sub: '123', name: 'Long' });
+    return Response.json({ sub: '123', name });
   });
   let userId;
   for (let i = 0; i < 2; i++) {
+    name = i === 0 ? 'Long' : 'Hoàng Long';
     const login = await start();
     assert.equal((await poll(login)).status, 202);
     const redirect = await pair(login);
@@ -77,12 +78,39 @@ test('Google → D1: PKCE, cookie, nhận phiên một lần, cùng user khi đ�
     const session = await results.find(r => r.ok).json();
     const auth = { Authorization: 'Bearer ' + session.access_token };
     const { user } = await (await call('/me', { headers: auth })).json();
-    assert.equal(user.display_name, 'Long');
+    assert.equal(user.display_name, name);
     userId ??= user.id;
     assert.equal(user.id, userId);
     assert.equal((await call('/auth/logout', { method: 'POST', headers: auth })).status, 200);
     assert.equal((await call('/me', { headers: auth })).status, 401);
   }
+});
+
+test('Hết hạn trong lúc chờ Google không tạo tài khoản', async t => {
+  const login = await start();
+  const redirect = await pair(login);
+  const google = new URL(redirect.headers.get('Location'));
+  const callback = google.searchParams.get('redirect_uri') + '?code=test&state=' + google.searchParams.get('state');
+  const headers = { Cookie: redirect.headers.get('Set-Cookie').split(';')[0] };
+  const later = Date.now() + 301000;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === 'https://oauth2.googleapis.com/token') return Response.json({ access_token: 'test' });
+    t.mock.method(Date, 'now', () => later);
+    return Response.json({ sub: 'expired', name: 'Expired' });
+  });
+  assert.equal((await call(callback, { headers })).status, 400);
+  assert.equal((await poll(login)).status, 410);
+  assert.equal(env.DB.prepare("SELECT id FROM users WHERE display_name='Expired'").first(), undefined);
+});
+
+test('Huỷ ở Google báo thất bại cho game thay vì tiếp tục chờ', async () => {
+  const login = await start();
+  const redirect = await pair(login);
+  const google = new URL(redirect.headers.get('Location'));
+  const callback = google.searchParams.get('redirect_uri') + '?error=access_denied&state=' + google.searchParams.get('state');
+  const headers = { Cookie: redirect.headers.get('Set-Cookie').split(';')[0] };
+  assert.equal((await call(callback, { headers })).status, 400);
+  assert.equal((await poll(login)).status, 403);
 });
 
 test('Khoá mã sau 5 lần sai và từ chối phiên hết hạn', async () => {

@@ -112,7 +112,7 @@ async function callback(request, env, url) {
     .find(s => s.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
   if (!valid(state) || !valid(browser)) return page('Phiên không hợp lệ. Hãy mở lại từ game.');
   const login = await db.prepare(`UPDATE login_requests SET status='processing'
-    WHERE state_hash=? AND browser_hash=? AND status='open' AND expires_at>? RETURNING id,verifier`)
+    WHERE state_hash=? AND browser_hash=? AND status='open' AND expires_at>? RETURNING id,verifier,expires_at`)
     .bind(await hash(state), await hash(browser), now()).first();
   if (!login) return page('Phiên đã dùng hoặc hết hạn. Hãy mở lại từ game.');
   const code = url.searchParams.get('code');
@@ -122,13 +122,14 @@ async function callback(request, env, url) {
     const name = profile.name?.trim().slice(0, 80) || 'Người chơi';
     const avatar = profile.picture?.startsWith('https://') ? profile.picture : null;
     const time = now();
+    if (login.expires_at <= time) return page('Phiên đã hết hạn. Hãy đăng nhập lại.');
     const lookup = `SELECT user_id FROM identities WHERE provider='google' AND provider_user_id=?`;
     const newId = crypto.randomUUID();
     // D1 batch chạy trong một transaction, kể cả khi cùng tài khoản đăng nhập từ hai máy.
     const results = await db.batch([
       db.prepare(`INSERT INTO users(id,display_name,avatar_url,created_at,last_login_at)
         VALUES(COALESCE((${lookup}),?),?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-        last_login_at=excluded.last_login_at, avatar_url=excluded.avatar_url`)
+        last_login_at=excluded.last_login_at, display_name=excluded.display_name, avatar_url=excluded.avatar_url`)
         .bind(profile.sub, newId, name, avatar, time, time),
       db.prepare(`INSERT INTO identities(provider,provider_user_id,user_id) VALUES('google',?,?)
         ON CONFLICT(provider,provider_user_id) DO NOTHING`).bind(profile.sub, newId),
