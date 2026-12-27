@@ -10,6 +10,7 @@
 
 use crate::AppState;
 use crate::audio::UiClick;
+use crate::auth::{Auth, View};
 use crate::block_art::BlockArt;
 use crate::core_bridge::{ComboUpdated, GameOverEv, RestartIntent, ScoreChanged, SessionRes};
 use crate::i18n::Localization;
@@ -28,6 +29,8 @@ use bevy::window::{MonitorSelection, WindowMode};
 pub const MENU_BTN_SIZE: Vec2 = Vec2::new(440.0, 116.0);
 pub const MENU_CLASSIC_CENTER: Vec2 = Vec2::new(0.0, -210.0);
 pub const MENU_SETTING_CENTER: Vec2 = Vec2::new(0.0, -358.0);
+const ACCOUNT_CENTER: Vec2 = Vec2::new(0., -32.);
+const ACCOUNT_SIZE: Vec2 = Vec2::new(420., 84.);
 
 /// Nút nhỏ `Exit` ở góc dưới-phải của cụm menu căn giữa.
 pub const MENU_EXIT_SIZE: Vec2 = Vec2::new(190.0, 62.0);
@@ -87,9 +90,16 @@ pub struct MenuLogoLetter {
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum MenuButtonKind {
+    Account,
     Classic,
     Setting,
     Exit,
+}
+
+#[derive(Component)]
+enum AccountText {
+    Status,
+    Button,
 }
 
 #[derive(Component)]
@@ -143,7 +153,12 @@ impl Plugin for UiPlugin {
             )
             .add_systems(
                 Update,
-                (animate_menu, crate::menu_decor::animate, sync_settings_text)
+                (
+                    animate_menu,
+                    crate::menu_decor::animate,
+                    sync_settings_text,
+                    sync_account,
+                )
                     .run_if(in_state(AppState::Menu)),
             )
             .add_systems(
@@ -614,7 +629,43 @@ pub fn spawn_hud(
             Transform::from_xyz(0.0, 214.0, 2.0),
         ));
 
-        // --- Khoảng trống giữa: để thoáng mắt cho nền gradient HSL ---
+        parent.spawn((
+            AccountText::Status,
+            Text2d::new(""),
+            TextFont {
+                font: bold.clone().into(),
+                font_size: FontSize::Px(34.),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            TextColor(Color::WHITE),
+            Transform::from_xyz(0., 90., 2.),
+        ));
+        parent
+            .spawn((
+                MenuButtonVisual {
+                    kind: MenuButtonKind::Account,
+                    base_y: ACCOUNT_CENTER.y,
+                },
+                Sprite {
+                    image: menu_art.btn_exit.clone(),
+                    custom_size: Some(ACCOUNT_SIZE),
+                    ..default()
+                },
+                Transform::from_translation(ACCOUNT_CENTER.extend(2.)),
+            ))
+            .with_child((
+                AccountText::Button,
+                Text2d::new(""),
+                TextFont {
+                    font: bold.clone().into(),
+                    font_size: FontSize::Px(30.),
+                    ..default()
+                },
+                TextLayout::justify(Justify::Center),
+                TextColor(Color::WHITE),
+                Transform::from_xyz(0., 3., 0.2),
+            ));
 
         // --- Nửa dưới: Cụm 2 nút chức năng chính (`Classic`, `Setting`) ---
         spawn_menu_main_button(
@@ -918,9 +969,46 @@ fn animate_menu(
 #[inline]
 fn menu_button_rect(kind: MenuButtonKind) -> (Vec2, Vec2) {
     match kind {
+        MenuButtonKind::Account => (ACCOUNT_CENTER, ACCOUNT_SIZE),
         MenuButtonKind::Classic => (MENU_CLASSIC_CENTER, MENU_BTN_SIZE),
         MenuButtonKind::Setting => (MENU_SETTING_CENTER, MENU_BTN_SIZE),
         MenuButtonKind::Exit => (MENU_EXIT_CENTER, MENU_EXIT_SIZE),
+    }
+}
+
+fn sync_account(
+    auth: Res<Auth>,
+    loc: Res<Localization>,
+    mut labels: Query<(&AccountText, &mut Text2d)>,
+) {
+    if !auth.is_changed() {
+        return;
+    }
+    let (status, action) = match &auth.view {
+        View::Guest => (String::new(), "auth.login"),
+        View::Busy => (String::new(), "auth.busy"),
+        View::Pairing(code) => (loc.t_fmt("auth.code", &[("code", code)]), "auth.cancel"),
+        View::SignedIn { name, saved } => {
+            let mut chars = name.split_whitespace().collect::<Vec<_>>().join(" ");
+            if let Some((idx, _)) = chars.char_indices().nth(18) {
+                chars.truncate(idx);
+                chars.push('…');
+            }
+            let mut greeting = loc.t_fmt("auth.welcome", &[("name", &chars)]);
+            if !saved {
+                greeting.push_str(&loc.t("auth.temporary"));
+            }
+            (greeting, "auth.logout")
+        }
+        View::Failed(key) => (loc.t(key), "auth.login"),
+        View::Offline => (loc.t("auth.offline"), "auth.retry"),
+        View::LogoutFailed => (loc.t("auth.logout_failed"), "auth.logout"),
+    };
+    for (kind, mut text) in &mut labels {
+        text.0 = match kind {
+            AccountText::Status => status.clone(),
+            AccountText::Button => loc.t(action),
+        };
     }
 }
 
@@ -1048,6 +1136,7 @@ fn handle_overlay_input(
 }
 
 fn handle_menu_input(
+    mut auth: ResMut<Auth>,
     keys: Res<ButtonInput<KeyCode>>,
     pointer: Pointer,
     links: Query<(&crate::menu_decor::Link, &Transform)>,
@@ -1100,7 +1189,10 @@ fn handle_menu_input(
         return;
     }
     if let Some(pos) = press {
-        if hit_rect(pos, MENU_CLASSIC_CENTER, MENU_BTN_SIZE) {
+        if hit_rect(pos, ACCOUNT_CENTER, ACCOUNT_SIZE) {
+            click_w.write(UiClick);
+            auth.activate();
+        } else if hit_rect(pos, MENU_CLASSIC_CENTER, MENU_BTN_SIZE) {
             restart.write(RestartIntent);
         } else if hit_rect(pos, MENU_SETTING_CENTER, MENU_BTN_SIZE) {
             click_w.write(UiClick);

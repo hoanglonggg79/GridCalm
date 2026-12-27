@@ -9,6 +9,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod auth;
 mod block_art;
 mod board;
 mod core_bridge;
@@ -126,6 +127,7 @@ fn main() {
             GhostPlugin,
             VfxPlugin,
             AudioPlugin,
+            auth::AuthPlugin,
             UiPlugin,
         ))
         .add_systems(Startup, setup)
@@ -198,6 +200,7 @@ mod tests {
             .insert_resource(Localization::new())
             .insert_resource(SettingsRes(default()))
             .init_resource::<ScoresRes>()
+            .init_resource::<auth::Auth>()
             .init_resource::<Assets<Font>>()
             .init_resource::<Assets<Image>>()
             .init_resource::<Assets<AudioSource>>()

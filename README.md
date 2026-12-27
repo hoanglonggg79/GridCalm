@@ -29,7 +29,13 @@ Tải ZIP Windows x64 từ [Releases](https://github.com/hoanglonggg79/GridCalm/
 
 Khi hết ván, game hiện điểm, kỷ lục đầu ván và kỷ lục mới nếu vượt mốc cũ. Trong `%APPDATA%\GridCalm\`, `scores.json` lưu kỷ lục và thống kê, `settings.json` lưu cài đặt. Game chưa lưu ván dở.
 
-Góc dưới bên trái menu có phiên bản, số build và hai biểu tượng mở YouTube hoặc Discord trong trình duyệt. Chỉ các liên kết này cần Internet. Xem [lịch sử thay đổi](changelogs.md).
+Góc dưới bên trái menu có phiên bản, số build và hai biểu tượng mở YouTube hoặc Discord trong trình duyệt. Xem [lịch sử thay đổi](changelogs.md).
+
+## Đăng nhập Google (tuỳ chọn)
+
+Chọn **Đăng nhập với Google** ở menu chính. Nhập mã 6 chữ số hiện trong game vào trình duyệt mặc định (dùng `Alt+Tab` để xem lại mã), chọn tài khoản rồi quay lại game. Mã có hiệu lực 5 phút. Khi menu hiện tên của bạn, chọn **Đăng xuất** để kết thúc phiên.
+
+Windows Credential Manager lưu phiên GridCalm tối đa 30 ngày. Game tự kiểm tra phiên khi khởi động. Bạn có thể vào Classic ngay cả khi ngoại tuyến; kỷ lục và cài đặt vẫn lưu trên máy, dùng chung giữa các tài khoản.
 
 ## Phát triển
 

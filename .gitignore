@@ -1,2 +1,6 @@
 /target/
 *.pdb
+.dev.vars*
+.env*
+.wrangler/
+client_secret*.json

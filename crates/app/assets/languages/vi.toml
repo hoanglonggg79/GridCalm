@@ -26,6 +26,22 @@ exit = "Thoát"
 back = "Về menu"
 version = "v{version} · Build {build}"
 
+[auth]
+login = "Đăng nhập với Google"
+busy = "Đang kết nối…"
+code = "Nhập mã này trên trình duyệt\n{code}"
+cancel = "Huỷ đăng nhập"
+welcome = "Xin chào, {name}!"
+temporary = "\nChỉ đăng nhập lần này"
+logout = "Đăng xuất"
+retry = "Kết nối lại"
+offline = "Chưa kết nối được. Bạn vẫn có thể chơi."
+logout_failed = "Chưa đăng xuất được. Hãy thử lại."
+failed = "Không thể đăng nhập. Hãy thử lại."
+browser = "Không mở được trình duyệt."
+expired = "Mã đã hết hạn. Hãy đăng nhập lại."
+denied = "Đăng nhập đã huỷ hoặc mã không đúng."
+
 [settings]
 title = "CÀI ĐẶT"
 volume = "Âm lượng"
