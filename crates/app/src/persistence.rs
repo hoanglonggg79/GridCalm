@@ -133,12 +133,17 @@ impl Default for Scores {
 #[derive(Resource, Clone, Debug)]
 pub struct SettingsRes(pub Settings);
 
-/// Scores đang sống trong app; `new_best` = ván hiện tại đã vượt kỷ lục cũ
-/// (đã gồm cả cập nhật "live" trong RAM, ghi đĩa ở Game Over/thoát game).
+/// Giữ mốc đầu ván riêng vì classic_best tăng ngay trong lúc chơi.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ScoresRes {
     pub scores: Scores,
-    pub new_best: bool,
+    pub previous_best: u32,
+}
+
+impl ScoresRes {
+    pub fn new_best(&self) -> bool {
+        self.scores.classic_best > self.previous_best
+    }
 }
 
 pub fn settings_path(dir: &Path) -> PathBuf {
@@ -224,25 +229,30 @@ impl Plugin for PersistencePlugin {
         app.add_systems(
             Update,
             (
+                handle_restart,
                 handle_score_changed,
                 handle_lines_cleared,
                 handle_combo_updated,
                 handle_game_over,
-                handle_restart,
                 handle_app_exit,
-            ),
+            )
+                .chain()
+                .after(crate::core_bridge::Turn::Apply)
+                .before(crate::core_bridge::Turn::Display),
         );
     }
 }
 
 /// Kỷ lục trong RAM cập nhật ngay khi điểm vượt qua (chưa ghi đĩa).
-fn handle_score_changed(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<ScoreChanged>) {
+fn handle_score_changed(
+    mut scores: ResMut<ScoresRes>,
+    mut msgs: MessageReader<ScoreChanged>,
+    mut sound: MessageWriter<crate::audio::Cue>,
+) {
     for msg in msgs.read() {
         if msg.score > scores.scores.classic_best {
-            // Ván đầu tiên ever (kỷ lục cũ = 0) thì mọi điểm đều là kỷ lục —
-            // không hiện "KỶ LỤC MỚI!" trong trường hợp đó.
-            if scores.scores.classic_best > 0 {
-                scores.new_best = true;
+            if !scores.new_best() {
+                sound.write(crate::audio::Cue::NewBest);
             }
             scores.scores.classic_best = msg.score;
         }
@@ -280,10 +290,10 @@ fn handle_game_over(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<GameO
     }
 }
 
-/// Ván mới: xoá cờ "kỷ lục mới" (kỷ lục đã lưu trong RAM giữ nguyên).
+/// Chỉ chụp mốc khi bắt đầu ván mới, không chụp lại lúc tiếp tục.
 fn handle_restart(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<RestartIntent>) {
     if msgs.read().count() > 0 {
-        scores.new_best = false;
+        scores.previous_best = scores.scores.classic_best;
     }
 }
 
@@ -314,6 +324,39 @@ fn handle_app_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_snapshot_survives_multiple_improvements_and_resets_on_replay() {
+        use crate::audio::Cue;
+        let mut app = App::new();
+        app.init_resource::<ScoresRes>()
+            .add_message::<ScoreChanged>()
+            .add_message::<RestartIntent>()
+            .add_message::<Cue>()
+            .add_systems(Update, (handle_restart, handle_score_changed).chain());
+        app.world_mut()
+            .resource_mut::<ScoresRes>()
+            .scores
+            .classic_best = 100;
+        app.world_mut().write_message(RestartIntent);
+        app.world_mut().write_message(ScoreChanged { score: 100 });
+        app.update();
+        assert!(!app.world().resource::<ScoresRes>().new_best());
+        assert!(app.world().resource::<Messages<Cue>>().is_empty());
+        for score in [101, 150, 200] {
+            app.world_mut().write_message(ScoreChanged { score });
+        }
+        app.update();
+        let scores = app.world().resource::<ScoresRes>();
+        assert!(scores.new_best());
+        assert_eq!(scores.previous_best, 100);
+        assert_eq!(app.world().resource::<Messages<Cue>>().len(), 1);
+        app.world_mut().write_message(RestartIntent);
+        app.update();
+        let scores = app.world().resource::<ScoresRes>();
+        assert_eq!(scores.previous_best, 200);
+        assert!(!scores.new_best());
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("gridcalm-test-{tag}-{}", std::process::id()));

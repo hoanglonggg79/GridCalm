@@ -190,6 +190,8 @@ pub struct MenuArtAssets {
     pub icon_infinity: Handle<Image>,
     pub icon_gear: Handle<Image>,
     pub icon_exit: Handle<Image>,
+    pub youtube: Handle<Image>,
+    pub discord: Handle<Image>,
 }
 
 pub fn load_menu_assets(images: &mut Assets<Image>) -> (MenuGradientRes, MenuArtAssets) {
@@ -238,6 +240,8 @@ pub fn load_menu_assets(images: &mut Assets<Image>) -> (MenuGradientRes, MenuArt
         icon_infinity: images.add(make_infinity_icon(96)),
         icon_gear: images.add(make_gear_icon(96)),
         icon_exit: images.add(make_exit_icon(64)),
+        youtube: images.add(social_icon(false)),
+        discord: images.add(social_icon(true)),
     };
     (grad, art)
 }
@@ -470,7 +474,61 @@ fn make_gear_icon(size: u32) -> Image {
     )
 }
 
-/// Icon thoát trắng (khung cửa + mũi tên sang phải) cho nút `Exit`.
+/// Hai biểu tượng cộng đồng, vẽ một lần khi khởi động.
+fn social_icon(discord: bool) -> Image {
+    let mut data = Vec::with_capacity(96 * 96 * 4);
+    for row in 0..96 {
+        for col in 0..96 {
+            let x = col as f32 - 47.5;
+            let y = row as f32 - 47.5;
+            let (bg, mark) = if discord {
+                // Tay cầm trắng với hai mắt và hai rãnh đối xứng.
+                let u = x.abs();
+                let eye = ((u - 11.) * 1.15).hypot(y - 2.) - 5.;
+                let top = -18. - 0.32 * u.min(17.);
+                let edge = 32. - 0.012 * (y - 10.).powi(2);
+                let bottom = 16. + (u - 12.).clamp(0., 7.) - 0.7 * (u - 21.).max(0.);
+                let notch = sd_segment(u, y, 13., 16., 22., 12.) - 1.3;
+                (
+                    [88, 101, 242],
+                    (top - y)
+                        .max(y - bottom)
+                        .max(u - edge)
+                        .max(-eye)
+                        .max(-notch),
+                )
+            } else {
+                ([235, 30, 45], (-11. - x).max(y.abs() - (17. - x) * 0.59))
+            };
+            let alpha = cov(sd_rounded_rect(
+                x,
+                y,
+                0.,
+                0.,
+                46.,
+                if discord { 45. } else { 34. },
+                16.,
+            ));
+            for c in bg {
+                data.push((c as f32 + (255. - c as f32) * cov(mark)) as u8);
+            }
+            data.push((255. * alpha) as u8);
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: 96,
+            height: 96,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
+/// Khung cửa và mũi tên cho nút Thoát.
 fn make_exit_icon(size: u32) -> Image {
     let s = size as f32;
     let thick = s * 0.055;

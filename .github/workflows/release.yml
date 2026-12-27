@@ -2,74 +2,33 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ['v*']
   workflow_dispatch:
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
+permissions:
+  contents: read
 
 jobs:
-  release-windows:
-    name: Build Windows x64 portable zip
-    runs-on: windows-latest
-    timeout-minutes: 90
+  portable:
+    uses: ./.github/workflows/portable.yml
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: portable
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v8
         with:
-          shared-key: gridcalm-release
-          cache-on-failure: true
-
-      - name: Determine version
-        id: ver
-        shell: pwsh
-        run: |
-          if ($env:GITHUB_REF_TYPE -eq "tag") {
-            $version = $env:GITHUB_REF_NAME
-          } else {
-            $cargo = Get-Content Cargo.toml -Raw
-            if ($cargo -match 'version\s*=\s*"([^"]+)"') {
-              $version = "v$($Matches[1])"
-            } else {
-              $version = "v0.1.0"
-            }
-          }
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-
-      - name: Build release (single exe, no dynamic_linking)
-        run: cargo build --release -p gridcalm-app
-
-      - name: Package zip
-        shell: pwsh
-        run: |
-          $pkg = "GridCalm-${{ steps.ver.outputs.version }}-win-x64"
-          New-Item -ItemType Directory -Force -Path "dist/$pkg" | Out-Null
-          Copy-Item "target/release/gridcalm-app.exe" "dist/$pkg/GridCalm.exe"
-          Copy-Item "README.md" "dist/$pkg/README.md"
-          Copy-Item "LICENSE" "dist/$pkg/LICENSE"
-          Copy-Item "crates/app/assets/fonts/OFL.txt" "dist/$pkg/BeVietnamPro-OFL.txt"
-          Compress-Archive -Path "dist/$pkg/*" -DestinationPath "dist/$pkg.zip" -Force
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: GridCalm-win-x64
-          path: dist/*.zip
-
+          name: GridCalm-${{ github.ref_name }}-win-x64
+          path: dist
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: pwsh
+          GH_REPO: ${{ github.repository }}
         run: |
-          $zip = (Get-ChildItem "dist/*.zip" | Select-Object -First 1).FullName
-          gh release create "${{ github.ref_name }}" "$zip" --generate-notes
+          cd dist
+          archive="GridCalm-${GITHUB_REF_NAME}-win-x64.zip"
+          zip -q "$archive" ./*
+          gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag --generate-notes

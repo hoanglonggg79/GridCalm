@@ -16,6 +16,7 @@ mod ghost;
 mod i18n;
 mod input;
 mod menu_art;
+mod menu_decor;
 mod persistence;
 mod theme;
 mod tray;
@@ -78,8 +79,8 @@ fn main() {
         .insert_resource(localization)
         .insert_resource(SettingsRes(settings))
         .insert_resource(ScoresRes {
+            previous_best: scores.classic_best,
             scores,
-            new_best: false,
         })
         .add_plugins(
             DefaultPlugins
@@ -180,4 +181,90 @@ fn setup(
     commands.insert_resource(menu_grad);
     commands.insert_resource(menu_art);
     commands.insert_resource(block_art);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core_bridge::{PlaceIntent, SessionRes};
+    use bevy::state::app::StatesPlugin;
+
+    #[test]
+    fn resume_keeps_board_and_does_not_replay_start_music() {
+        // Không mở cửa sổ thật, không có mixer: AudioPlayer tồn tại để đếm âm đã yêu cầu.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<AppState>()
+            .insert_resource(Localization::new())
+            .insert_resource(SettingsRes(default()))
+            .init_resource::<ScoresRes>()
+            .init_resource::<Assets<Font>>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<Assets<AudioSource>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<Touches>()
+            .add_message::<bevy::input::mouse::MouseButtonInput>()
+            .add_message::<bevy::window::WindowFocused>()
+            .add_plugins((
+                CorePlugin,
+                PersistencePlugin,
+                DragDropPlugin,
+                AudioPlugin,
+                UiPlugin,
+            ))
+            .add_systems(Startup, setup);
+        app.world_mut().spawn(Window::default());
+        app.update();
+        let press = |app: &mut App, key| {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+            app.update();
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+            app.update();
+        };
+        press(&mut app, KeyCode::Enter);
+        let start = app
+            .world()
+            .resource::<audio::SfxAssets>()
+            .game_start
+            .clone();
+        app.world_mut().write_message(PlaceIntent {
+            slot: 0,
+            x: 0,
+            y: 0,
+        });
+        app.update();
+        let points = app.world().resource::<SessionRes>().0.score();
+        assert!(points > 0);
+        press(&mut app, KeyCode::KeyP);
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Paused
+        );
+        press(&mut app, KeyCode::Escape);
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Playing
+        );
+        assert_eq!(app.world().resource::<SessionRes>().0.score(), points);
+        assert_eq!(
+            app.world_mut()
+                .query::<&AudioPlayer>()
+                .iter(app.world())
+                .filter(|p| p.0 == start)
+                .count(),
+            1
+        );
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        press(&mut app, KeyCode::Space);
+        assert_eq!(app.world().resource::<SessionRes>().0.score(), 0);
+        assert_eq!(app.world().resource::<ScoresRes>().previous_best, points);
+    }
 }

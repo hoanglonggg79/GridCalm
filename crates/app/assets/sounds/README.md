@@ -15,9 +15,9 @@ Các file WAV đã được chuyển đổi và đang được nhúng vào execu
 
 Bốn file `ui_click`, `block_place`, `line_clear`, `game_over` nối với các sự kiện hiện có. `game_start.wav` phát khi vào ván và `menu_theme.wav` lặp ở Main Menu. Không cần bộ file combo riêng: game tăng tốc độ phát âm xoá theo chuỗi.
 
-## Tuỳ chọn
+## Hiệu ứng bổ sung đã tích hợp
 
-| Tên file | Sự kiện dự kiến |
+| Tên file | Sự kiện |
 |---|---|
 | `block_pick.wav` | Nhấc mảnh khỏi khay |
 | `block_return.wav` | Huỷ cầm hoặc thả sai, mảnh trở về khay |

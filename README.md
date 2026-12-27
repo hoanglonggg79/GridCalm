@@ -6,6 +6,8 @@ Game xếp khối 8×8 cho Windows x64. Chơi Classic bằng chuột, touchpad h
 
 ## Chạy trên Windows
 
+Bản thử mới nhất: mở [CI trên main](https://github.com/hoanglonggg79/GridCalm/actions/workflows/ci.yml?query=branch%3Amain), chọn lần chạy thành công rồi tải **GridCalm-…-win-x64** trong **Artifacts** (cần đăng nhập GitHub, lưu 14 ngày). Giải nén và chạy `GridCalm.exe`.
+
 Tải ZIP Windows x64 từ [Releases](https://github.com/hoanglonggg79/GridCalm/releases), giải nén rồi mở `GridCalm.exe`. Bản phát hành có thể cũ hơn nhánh `main`. File chưa ký số nên Windows có thể hiện cảnh báo SmartScreen.
 
 ## Chơi Classic
@@ -20,11 +22,14 @@ Tải ZIP Windows x64 từ [Releases](https://github.com/hoanglonggg79/GridCalm/
 | Cảm ứng | Kéo từ khay; điểm đặt cao hơn ngón tay một ô |
 | Huỷ chọn | `Esc` hoặc chuột phải |
 | Tạm dừng | Nút phía trên bên phải bàn, `Esc` hoặc `P` khi tay trống; tự dừng khi mất focus |
-| Tiếp tục | Bấm chuột trái, chạm, `Esc` hoặc `P` |
-| Chơi lại khi hết ván | `R` |
+| Tiếp tục | Chọn **Tiếp tục**, `Esc` hoặc `P` |
+| Về menu | Chọn **Về menu** khi tạm dừng hoặc hết ván. Ván đang chơi sẽ kết thúc. |
+| Chơi lại khi hết ván | Chọn **Chơi lại** hoặc nhấn `R` |
 | Bật/tắt toàn màn hình | `F11` |
 
-Trong `%APPDATA%\GridCalm\`, `scores.json` lưu kỷ lục và thống kê, `settings.json` lưu cài đặt. Game chưa lưu ván dở.
+Khi hết ván, game hiện điểm, kỷ lục đầu ván và kỷ lục mới nếu vượt mốc cũ. Trong `%APPDATA%\GridCalm\`, `scores.json` lưu kỷ lục và thống kê, `settings.json` lưu cài đặt. Game chưa lưu ván dở.
+
+Góc dưới bên trái menu có phiên bản, số build và hai biểu tượng mở YouTube hoặc Discord trong trình duyệt. Chỉ các liên kết này cần Internet. Xem [lịch sử thay đổi](changelogs.md).
 
 ## Phát triển
 

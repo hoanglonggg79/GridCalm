@@ -82,12 +82,13 @@ Rust edition 2024, Bevy 0.20.1 theo `Cargo.lock`, tắt feature mặc định, b
 
 - **D-029:** Classic Glossy Bevel thay khối phẳng. `block_art.rs` tạo texture khi khởi động. Bàn navy có 64 ô cố định. HUD có kỷ lục, điểm đếm tăng và nút tạm dừng.
 - `vfx.rs` tạo sóng xoá từ mảnh vừa đặt, dùng lại 64 sprite và 512 hạt. Hiệu ứng không chặn lượt sau. Rung nếu bật và xoá ít nhất hai dòng hoặc combo từ 4.
-- `audio.rs` nhúng WAV PCM vào executable: click, đặt, xoá, hết ván, bắt đầu ván và nhạc menu lặp. Lượt xoá thay âm đặt bằng âm xoá, tốc độ tăng 0,075 mỗi bậc combo đến 1,6×. Nhạc menu tự dừng khi rời Menu. Các file bổ sung trong thư mục âm thanh chưa được nối vào sự kiện.
+- `audio.rs` nhúng 13 WAV. Xoá nhiều dòng dùng âm riêng, cả hai âm xoá thay âm đặt và tăng tốc 0,075 mỗi bậc combo đến 1,6×. Nhạc menu tự dừng khi rời Menu. `RestartIntent` bắt đầu ván mới từ menu hoặc Game Over; tiếp tục sau tạm dừng giữ nguyên ván và phát âm riêng. Âm phá kỷ lục phát một lần khi vượt điểm cao nhất đầu ván.
+- `menu_decor.rs` dùng mảnh từ catalog cho nền menu. Phiên bản lấy từ Cargo, số build từ `GITHUB_RUN_NUMBER` hoặc số commit cục bộ. Khi tạm dừng hoặc hết ván, người chơi có thể về menu bằng chuột hoặc cảm ứng.
 - **D-023–024:** nhúng Be Vietnam Pro (Regular, Bold, BoldItalic). Dùng icon tự vẽ hoặc SVG nhúng có giấy phép, không dùng emoji trong UI.
 
 ### 3.15 Kiểm tra tự động
 
-[CI](.github/workflows/ci.yml) chạy trên Windows khi push `main`, mở/cập nhật PR hoặc chạy thủ công: `cargo fmt --all --check`, Clippy core với `-D warnings`, test core và app, build app. Test không mở cửa sổ nên không xác nhận được render hay vùng bấm.
+[CI](.github/workflows/ci.yml) chạy format, Clippy core với `-D warnings` và test core/app trên Windows. PR build debug sau test. Push `main` và CI thủ công chạy song song [build portable](.github/workflows/portable.yml) với kiểm thử, lưu artifact ZIP 14 ngày. Test không mở cửa sổ nên không xác nhận được render hay vùng bấm.
 
 Ở checkpoint `8539cc7`, Clippy toàn workspace còn báo `too_many_arguments`, `type_complexity` và `collapsible_if` ở app. Đây là kiểm tra bổ sung ngoài CI.
 
@@ -107,7 +108,7 @@ Ngày 25/12/2026, Windows 10, Intel HD 620 driver 31.0.101.2146, 1280×720, Bevy
 
 ## 4. Lộ trình
 
-1. **Trong khi chờ:** duy trì CI, chuẩn bị file âm thanh. Tạm hoãn nghiệm thu hình ảnh, nút bấm, gameplay và mọi công việc cân bằng, kể cả mô phỏng.
+1. **Trong khi chờ:** duy trì CI. Tạm hoãn nghiệm thu hình ảnh, nút bấm, gameplay và mọi công việc cân bằng, kể cả mô phỏng.
 2. **Khi có Bevy stable chứa bản sửa:** nâng dependency và lockfile, chạy CI rồi kiểm tra lại trên máy tham chiếu. Đối chiếu vị trí nút với vùng bấm, đủ 64 ô, khung bàn, khay, HUD, ghost và VFX. Chỉ đóng R-8 khi hiển thị và điều khiển ổn định.
 3. **Sau khi đóng R-8:** chơi trọn ván bằng chuột, touchpad và cảm ứng; kiểm tra thả sát mép, pause, Alt-Tab, chơi lại. Sau đó mới đánh giá độ khó, điểm, combo, hiệu ứng và âm lượng.
 4. **Trước v1:** thử DPI 100/125/150/200%, cửa sổ nhỏ, 16:9, 16:10, 21:9, fullscreen, 60/144 Hz và xoá nhiều dòng. Thử ZIP trên Windows sạch: không cần Rust, không console hay `bevy_dylib`, đủ dấu tiếng Việt, lưu được từ thư mục chỉ đọc và giữ dữ liệu sau khi mở lại.

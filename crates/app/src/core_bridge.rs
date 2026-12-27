@@ -21,7 +21,7 @@ pub struct PlaceIntent {
     pub y: u32,
 }
 
-/// Ý định chơi ván mới (phím `R` ở màn Game Over — DESIGN §3.7).
+/// Bắt đầu Classic từ menu hoặc chơi lại sau khi hết ván.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct RestartIntent;
 
@@ -85,7 +85,6 @@ impl Plugin for CorePlugin {
                     .in_set(Turn::Apply)
                     .run_if(in_state(AppState::Playing)),
             )
-            // Restart chỉ được phát ở Game Over — không gate theo state.
             .add_systems(Update, handle_restart_intent.in_set(Turn::Apply));
     }
 }

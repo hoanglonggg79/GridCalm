@@ -17,7 +17,7 @@ use crate::menu_art::{self, MenuArtAssets, MenuGradientRes};
 use crate::persistence::{self, ScoresRes, SettingsRes};
 use crate::theme;
 use bevy::app::AppExit;
-use bevy::input::{ButtonState, mouse::MouseButtonInput};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::text::Font;
 use bevy::window::{MonitorSelection, WindowMode};
@@ -42,6 +42,11 @@ const SET_FULL_CENTER: Vec2 = Vec2::new(145.0, -110.0);
 const SET_TOGGLE_SIZE: Vec2 = Vec2::new(160.0, 58.0);
 const SET_CLOSE_CENTER: Vec2 = Vec2::new(0.0, -215.0);
 const SET_CLOSE_SIZE: Vec2 = Vec2::new(220.0, 68.0);
+
+const ACTION_SIZE: Vec2 = Vec2::new(368., 96.);
+const PAUSE_ACTION: Vec2 = Vec2::new(0., 34.);
+const OVER_ACTION: Vec2 = Vec2::new(0., -102.);
+const BACK_OFFSET: Vec2 = Vec2::new(0., -118.);
 
 #[derive(Resource, Default)]
 pub struct SettingsOpen(pub bool);
@@ -138,9 +143,54 @@ impl Plugin for UiPlugin {
             )
             .add_systems(
                 Update,
-                (animate_menu, handle_menu_input, sync_settings_text)
+                (animate_menu, crate::menu_decor::animate, sync_settings_text)
                     .run_if(in_state(AppState::Menu)),
+            )
+            .add_systems(
+                Update,
+                (
+                    handle_menu_input.run_if(in_state(AppState::Menu)),
+                    handle_overlay_input.run_if(|state: Res<State<AppState>>| {
+                        matches!(state.get(), AppState::Paused | AppState::GameOver)
+                    }),
+                )
+                    .in_set(crate::core_bridge::Turn::Input),
             );
+    }
+}
+
+fn spawn_actions(
+    parent: &mut ChildSpawnerCommands,
+    center: Vec2,
+    primary: &str,
+    art: &MenuArtAssets,
+    font: &Handle<Font>,
+    loc: &Localization,
+) {
+    for (pos, label, image) in [
+        (center, primary, &art.btn_classic),
+        (center + BACK_OFFSET, "menu.back", &art.btn_exit),
+    ] {
+        parent
+            .spawn((
+                Sprite {
+                    image: image.clone(),
+                    custom_size: Some(ACTION_SIZE),
+                    ..default()
+                },
+                Transform::from_translation(pos.extend(1.)),
+            ))
+            .with_child((
+                Text2d::new(loc.t(label)),
+                TextFont {
+                    font: font.clone().into(),
+                    font_size: FontSize::Px(36.),
+                    ..default()
+                },
+                TextColor(Color::WHITE),
+                TextLayout::justify(Justify::Center),
+                Transform::from_xyz(0., 4., 0.1),
+            ));
     }
 }
 
@@ -416,7 +466,7 @@ pub fn spawn_hud(
             PauseOverlay,
             Sprite {
                 image: block_art.card.clone(),
-                custom_size: Some(Vec2::new(620.0, 360.0)),
+                custom_size: Some(Vec2::new(620.0, 490.0)),
                 ..default()
             },
             Transform::from_translation(Vec3::new(0.0, 0.0, 0.5)),
@@ -431,7 +481,7 @@ pub fn spawn_hud(
             },
             TextLayout::justify(Justify::Center),
             TextColor(theme::TEXT_MAIN),
-            Transform::from_translation(Vec3::new(0.0, 40.0, 1.0)),
+            Transform::from_translation(Vec3::new(0.0, 154.0, 1.0)),
         ));
         parent.spawn((
             PauseOverlay,
@@ -443,8 +493,9 @@ pub fn spawn_hud(
             },
             TextLayout::justify(Justify::Center),
             TextColor(theme::TEXT_DIM),
-            Transform::from_translation(Vec3::new(0.0, -40.0, 1.0)),
+            Transform::from_translation(Vec3::new(0.0, -181.0, 1.0)),
         ));
+        spawn_actions(parent, PAUSE_ACTION, "pause.resume", menu_art, &bold, loc);
     });
 
     // Overlay game over.
@@ -464,7 +515,7 @@ pub fn spawn_hud(
             GameOverOverlay,
             Sprite {
                 image: block_art.card.clone(),
-                custom_size: Some(Vec2::new(660.0, 440.0)),
+                custom_size: Some(Vec2::new(680.0, 650.0)),
                 ..default()
             },
             Transform::from_translation(Vec3::new(0.0, 5.0, 0.5)),
@@ -479,7 +530,7 @@ pub fn spawn_hud(
             },
             TextLayout::justify(Justify::Center),
             TextColor(theme::TEXT_MAIN),
-            Transform::from_translation(Vec3::new(0.0, 90.0, 1.0)),
+            Transform::from_translation(Vec3::new(0.0, 235.0, 1.0)),
         ));
         let mut score = parent.spawn((
             GameOverOverlay,
@@ -491,13 +542,11 @@ pub fn spawn_hud(
             },
             TextLayout::justify(Justify::Center),
             TextColor(theme::TEXT_MAIN),
-            Transform::from_translation(Vec3::new(0.0, 10.0, 1.0)),
+            Transform::from_translation(Vec3::new(0.0, 143.0, 1.0)),
         ));
         score.insert(GameOverScoreText);
-        // Không gắn GameOverOverlay: visibility của nó do `scores.new_best`
-        // quản lý riêng (cha Game Over đã ẩn/hiện theo state).
         let mut newbest = parent.spawn((
-            Text2d::new(loc.t("gameover.newbest")),
+            Text2d::new(""),
             TextFont {
                 font: bold.clone().into(),
                 font_size: FontSize::Px(36.0),
@@ -505,12 +554,12 @@ pub fn spawn_hud(
             },
             TextLayout::justify(Justify::Center),
             TextColor(theme::ACCENT),
-            Transform::from_translation(Vec3::new(0.0, 45.0, 1.0)),
+            Transform::from_translation(Vec3::new(0.0, 8.0, 1.0)),
         ));
-        newbest.insert(NewBestText).insert(Visibility::Hidden);
+        newbest.insert((NewBestText, GameOverScoreText, Visibility::Hidden));
         let mut best = parent.spawn((
             GameOverOverlay,
-            Text2d::new(loc.t_fmt("hud.best", &[("best", "0")])),
+            Text2d::new(loc.t_fmt("gameover.previous", &[("best", "0")])),
             TextFont {
                 font: regular.clone().into(),
                 font_size: FontSize::Px(30.0),
@@ -518,21 +567,17 @@ pub fn spawn_hud(
             },
             TextLayout::justify(Justify::Center),
             TextColor(theme::TEXT_DIM),
-            Transform::from_translation(Vec3::new(0.0, -30.0, 1.0)),
+            Transform::from_translation(Vec3::new(0.0, 77.0, 1.0)),
         ));
         best.insert(BestText);
-        parent.spawn((
-            GameOverOverlay,
-            Text2d::new(loc.t("gameover.restart")),
-            TextFont {
-                font: bold.clone().into(),
-                font_size: FontSize::Px(30.0),
-                ..default()
-            },
-            TextLayout::justify(Justify::Center),
-            TextColor(theme::ACCENT),
-            Transform::from_translation(Vec3::new(0.0, -78.0, 1.0)),
-        ));
+        spawn_actions(
+            parent,
+            OVER_ACTION,
+            "gameover.restart",
+            menu_art,
+            &bold,
+            loc,
+        );
     });
 
     // === Màn Menu chính (căn giữa, nền gradient HSL mượt phủ kín viewport) ===
@@ -548,6 +593,7 @@ pub fn spawn_hud(
         Visibility::Visible,
     ));
     menu_root.with_children(|parent| {
+        crate::menu_decor::spawn(parent, &block_art, menu_art, &regular, loc);
         // --- Nửa trên: Logo khối 3D `GRIDCALM` ---
         for spec in &menu_art::LOGO_LETTERS {
             spawn_logo_letter(parent, &bold, spec);
@@ -949,32 +995,77 @@ fn sync_settings_text(
 }
 
 /// Menu & Settings: xử lý click nút `Classic`, `Setting`, `Exit`, phím `Enter`/`Space`/`Esc`.
+#[derive(SystemParam)]
+struct Pointer<'w, 's> {
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    touches: Res<'w, Touches>,
+    camera: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera2d>>,
+}
+
+impl Pointer<'_, '_> {
+    fn press(&self, window: &Window) -> Option<Vec2> {
+        let pos = self
+            .touches
+            .iter_just_pressed()
+            .next()
+            .map(|t| t.start_position())
+            .or_else(|| {
+                self.mouse
+                    .just_pressed(MouseButton::Left)
+                    .then(|| window.cursor_position())
+                    .flatten()
+            })?;
+        let (camera, tf) = self.camera.single().ok()?;
+        camera.viewport_to_world_2d(tf, pos).ok()
+    }
+}
+
+fn handle_overlay_input(
+    state: Res<State<AppState>>,
+    pointer: Pointer,
+    window: Single<&Window>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut next: ResMut<NextState<AppState>>,
+    mut restart: MessageWriter<RestartIntent>,
+    mut sound: MessageWriter<crate::audio::Cue>,
+    mut click: MessageWriter<UiClick>,
+) {
+    let paused = *state.get() == AppState::Paused;
+    let primary = if paused { PAUSE_ACTION } else { OVER_ACTION };
+    let pressed = pointer.press(&window);
+    let hit = |center| pressed.is_some_and(|p| hit_rect(p, center, ACTION_SIZE));
+    if hit(primary + BACK_OFFSET) {
+        click.write(UiClick);
+        next.set(AppState::Menu);
+    } else if paused {
+        if hit(primary) || keys.just_pressed(KeyCode::Escape) || keys.just_pressed(KeyCode::KeyP) {
+            sound.write(crate::audio::Cue::Resume);
+            next.set(AppState::Playing);
+        }
+    } else if hit(primary) || keys.just_pressed(KeyCode::KeyR) {
+        restart.write(RestartIntent);
+    }
+}
+
 fn handle_menu_input(
     keys: Res<ButtonInput<KeyCode>>,
-    mut mouse: MessageReader<MouseButtonInput>,
+    pointer: Pointer,
+    links: Query<(&crate::menu_decor::Link, &Transform)>,
     mut click_w: MessageWriter<UiClick>,
     mut exit_w: MessageWriter<AppExit>,
     mut settings_open: ResMut<SettingsOpen>,
     mut settings: ResMut<SettingsRes>,
-    camera: Option<Single<(&Camera, &GlobalTransform)>>,
     mut window: Single<&mut Window>,
-    mut next_state: ResMut<NextState<AppState>>,
+    mut restart: MessageWriter<RestartIntent>,
 ) {
+    let press = pointer.press(&window);
     if settings_open.0 {
         if keys.just_pressed(KeyCode::Escape) {
             click_w.write(UiClick);
             settings_open.0 = false;
             return;
         }
-        let pos = camera
-            .map(|c| *c)
-            .zip(window.cursor_position())
-            .and_then(|((cam, tf), p)| cam.viewport_to_world_2d(tf, p).ok());
-        for event in mouse.read() {
-            if event.button != MouseButton::Left || event.state != ButtonState::Pressed {
-                continue;
-            }
-            let Some(pos) = pos else { continue };
+        if let Some(pos) = press {
             if hit_rect(pos, SET_VOL_MINUS_CENTER, SET_VOL_BTN_SIZE) {
                 click_w.write(UiClick);
                 settings.0.volume = (settings.0.volume - 0.25).clamp(0.0, 1.0);
@@ -1005,30 +1096,24 @@ fn handle_menu_input(
     }
 
     if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
-        click_w.write(UiClick);
-        next_state.set(AppState::Playing);
+        restart.write(RestartIntent);
         return;
     }
-    let pos = camera
-        .map(|c| *c)
-        .zip(window.cursor_position())
-        .and_then(|((cam, tf), p)| cam.viewport_to_world_2d(tf, p).ok());
-    for event in mouse.read() {
-        if event.button == MouseButton::Left && event.state == ButtonState::Pressed {
-            let Some(pos) = pos else { continue };
-            if hit_rect(pos, MENU_CLASSIC_CENTER, MENU_BTN_SIZE) {
-                click_w.write(UiClick);
-                next_state.set(AppState::Playing);
-                return;
-            } else if hit_rect(pos, MENU_SETTING_CENTER, MENU_BTN_SIZE) {
-                click_w.write(UiClick);
-                settings_open.0 = true;
-                return;
-            } else if hit_rect(pos, MENU_EXIT_CENTER, MENU_EXIT_SIZE) {
-                click_w.write(UiClick);
-                exit_w.write(AppExit::Success);
-                return;
-            }
+    if let Some(pos) = press {
+        if hit_rect(pos, MENU_CLASSIC_CENTER, MENU_BTN_SIZE) {
+            restart.write(RestartIntent);
+        } else if hit_rect(pos, MENU_SETTING_CENTER, MENU_BTN_SIZE) {
+            click_w.write(UiClick);
+            settings_open.0 = true;
+        } else if hit_rect(pos, MENU_EXIT_CENTER, MENU_EXIT_SIZE) {
+            click_w.write(UiClick);
+            exit_w.write(AppExit::Success);
+        } else if let Some((link, _)) = links
+            .iter()
+            .find(|(_, tf)| hit_rect(pos, tf.translation.truncate(), Vec2::splat(88.)))
+        {
+            click_w.write(UiClick);
+            link.open();
         }
     }
 }
@@ -1081,7 +1166,7 @@ fn handle_hud_messages(
         ),
     >,
     mut over_score: Query<
-        &mut Text2d,
+        (&mut Text2d, Has<NewBestText>),
         (
             With<GameOverScoreText>,
             Without<ScoreText>,
@@ -1156,12 +1241,14 @@ fn handle_hud_messages(
     }
     for _msg in over_msgs.read() {
         // `MoveOutcome` không chứa tổng điểm — đọc từ nguồn sự thật.
-        let over_text = loc.t_fmt(
-            "gameover.score",
-            &[("score", &session.0.score().to_string())],
-        );
-        for mut text in &mut over_score {
-            text.0 = over_text.clone();
+        let value = session.0.score().to_string();
+        for (mut text, record) in &mut over_score {
+            let key = if record {
+                "gameover.newbest"
+            } else {
+                "gameover.score"
+            };
+            text.0 = loc.t_fmt(key, &[("score", &value)]);
         }
     }
     // Kỷ lục hiển thị: giá trị lớn nhất giữa kỷ lục đã lưu và điểm ván hiện
@@ -1173,7 +1260,10 @@ fn handle_hud_messages(
         let label = if hud {
             loc.t_fmt("hud.number", &[("score", &value)])
         } else {
-            loc.t_fmt("hud.best", &[("best", &value)])
+            loc.t_fmt(
+                "gameover.previous",
+                &[("best", &scores.previous_best.to_string())],
+            )
         };
         if text.0 != label {
             if hud {
@@ -1225,7 +1315,7 @@ fn sync_overlays(
             continue;
         }
         let show = if new_best {
-            cur == AppState::GameOver && scores.new_best
+            cur == AppState::GameOver && scores.new_best()
         } else if pause {
             cur == AppState::Paused
         } else if over {

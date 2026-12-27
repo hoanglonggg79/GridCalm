@@ -21,8 +21,10 @@ play = "Chơi ngay"
 hint = "Nhấn Enter hoặc click nút Chơi"
 subtitle = "XẾP KHỐI THƯ GIÃN · CLASSIC"
 classic = "Classic"
-setting = "Setting"
-exit = "Exit"
+setting = "Cài đặt"
+exit = "Thoát"
+back = "Về menu"
+version = "v{version} · Build {build}"
 
 [settings]
 title = "CÀI ĐẶT"
@@ -35,13 +37,15 @@ close = "Đóng"
 
 [pause]
 title = "Tạm dừng"
-hint = "Nhấn Esc, P hoặc chạm để chơi tiếp"
+resume = "Tiếp tục"
+hint = "Về menu sẽ kết thúc ván này."
 
 [gameover]
 title = "Hết nước đi!"
 score = "Điểm của bạn: {score}"
-newbest = "KỶ LỤC MỚI!"
-restart = "Nhấn R để chơi lại"
+previous = "Kỷ lục cũ: {best}"
+newbest = "Kỷ lục mới: {score}"
+restart = "Chơi lại"
 
 [vfx]
 good = "Hay lắm!"

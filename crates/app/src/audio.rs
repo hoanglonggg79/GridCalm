@@ -1,14 +1,22 @@
 //! `AudioPlugin` — nhạc menu và SFX gameplay (DESIGN §3.5, §3.13).
 
 use crate::AppState;
-use crate::core_bridge::{GameOverEv, LinesCleared, PiecePlaced};
+use crate::core_bridge::{GameOverEv, LinesCleared, PiecePlaced, RestartIntent, TrayRefilled};
 use crate::persistence::SettingsRes;
 use bevy::audio::{AudioPlayer, AudioSink, AudioSource, PlaybackSettings, Volume};
 use bevy::prelude::*;
 
-/// Message phát âm click UI (bấm nút Chơi, tạm dừng / chơi tiếp).
+/// Phản hồi nút giao diện.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct UiClick;
+
+#[derive(Message, Debug, PartialEq)]
+pub enum Cue {
+    Pick,
+    Return,
+    Resume,
+    NewBest,
+}
 
 /// Handle các SFX đã tổng hợp một lần lúc khởi động.
 #[derive(Resource, Clone)]
@@ -19,6 +27,13 @@ pub struct SfxAssets {
     pub click: Handle<AudioSource>,
     pub game_start: Handle<AudioSource>,
     pub menu_theme: Handle<AudioSource>,
+    pick: Handle<AudioSource>,
+    back: Handle<AudioSource>,
+    refill: Handle<AudioSource>,
+    multi: Handle<AudioSource>,
+    pause: Handle<AudioSource>,
+    resume: Handle<AudioSource>,
+    record: Handle<AudioSource>,
 }
 
 #[derive(Component)]
@@ -29,6 +44,7 @@ pub struct AudioPlugin;
 impl Plugin for AudioPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<UiClick>()
+            .add_message::<Cue>()
             .add_systems(
                 Update,
                 (
@@ -36,10 +52,11 @@ impl Plugin for AudioPlugin {
                     sfx_on_clear,
                     sfx_on_game_over,
                     sfx_on_ui_click,
+                    play_cues,
                 )
                     .in_set(crate::core_bridge::Turn::Display),
             )
-            .add_systems(OnEnter(AppState::Playing), sfx_on_game_start)
+            .add_systems(OnEnter(AppState::Paused), play_pause)
             .add_systems(Update, sync_menu_music);
     }
 }
@@ -59,6 +76,13 @@ pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
         click: load(include_bytes!("../assets/sounds/ui_click.wav")),
         game_start: load(include_bytes!("../assets/sounds/game_start.wav")),
         menu_theme: load(include_bytes!("../assets/sounds/menu_theme.wav")),
+        pick: load(include_bytes!("../assets/sounds/block_pick.wav")),
+        back: load(include_bytes!("../assets/sounds/block_return.wav")),
+        refill: load(include_bytes!("../assets/sounds/tray_refill.wav")),
+        multi: load(include_bytes!("../assets/sounds/multi_clear.wav")),
+        pause: load(include_bytes!("../assets/sounds/pause.wav")),
+        resume: load(include_bytes!("../assets/sounds/resume.wav")),
+        record: load(include_bytes!("../assets/sounds/new_best.wav")),
     });
 }
 
@@ -81,13 +105,35 @@ fn spawn_sfx(commands: &mut Commands, handle: Handle<AudioSource>, volume: f32, 
     ));
 }
 
-fn sfx_on_game_start(mut commands: Commands, sfx: Res<SfxAssets>, settings: Res<SettingsRes>) {
-    spawn_sfx(
-        &mut commands,
-        sfx.game_start.clone(),
-        settings.0.volume,
-        1.0,
-    );
+fn play_pause(mut commands: Commands, sfx: Res<SfxAssets>, settings: Res<SettingsRes>) {
+    spawn_sfx(&mut commands, sfx.pause.clone(), settings.0.volume, 1.0);
+}
+
+fn play_cues(
+    mut commands: Commands,
+    sfx: Res<SfxAssets>,
+    settings: Res<SettingsRes>,
+    mut starts: MessageReader<RestartIntent>,
+    mut refills: MessageReader<TrayRefilled>,
+    mut cues: MessageReader<Cue>,
+) {
+    let mut play = |handle: &Handle<AudioSource>| {
+        spawn_sfx(&mut commands, handle.clone(), settings.0.volume, 1.0)
+    };
+    for _ in starts.read() {
+        play(&sfx.game_start);
+    }
+    for _ in refills.read() {
+        play(&sfx.refill);
+    }
+    for cue in cues.read() {
+        play(match cue {
+            Cue::Pick => &sfx.pick,
+            Cue::Return => &sfx.back,
+            Cue::Resume => &sfx.resume,
+            Cue::NewBest => &sfx.record,
+        });
+    }
 }
 
 fn sync_menu_music(
@@ -144,7 +190,12 @@ fn sfx_on_clear(
     let Some(sfx) = sfx else { return };
     for msg in msgs.read() {
         let pitch = combo_pitch(msg.0.combo);
-        spawn_sfx(&mut commands, sfx.clear.clone(), settings.0.volume, pitch);
+        let sound = if msg.0.lines.line_count() > 1 {
+            &sfx.multi
+        } else {
+            &sfx.clear
+        };
+        spawn_sfx(&mut commands, sound.clone(), settings.0.volume, pitch);
     }
 }
 
