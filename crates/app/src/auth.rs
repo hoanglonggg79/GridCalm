@@ -375,7 +375,10 @@ mod tests {
         assert!(
             matches!(profile(&agent, &mut token, false), View::SignedIn {name, ..} if name == "Long")
         );
-        assert!(matches!(end_session(&agent, &mut token, false), View::Guest));
+        assert!(matches!(
+            end_session(&agent, &mut token, false),
+            View::Guest
+        ));
         assert!(token.is_none());
     }
 
