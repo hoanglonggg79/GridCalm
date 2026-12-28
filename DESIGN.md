@@ -82,7 +82,8 @@ Rust edition 2024, Bevy 0.20.1 theo `Cargo.lock`, tắt feature mặc định, b
 
 - **D-029:** Classic Glossy Bevel thay khối phẳng. `block_art.rs` tạo texture khi khởi động. Bàn navy có 64 ô cố định. HUD có kỷ lục, điểm đếm tăng và nút tạm dừng.
 - `vfx.rs` tạo sóng xoá từ mảnh vừa đặt, dùng lại 64 sprite và 512 hạt. Hiệu ứng không chặn lượt sau. Rung nếu bật và xoá ít nhất hai dòng hoặc combo từ 4.
-- `audio.rs` nhúng 13 WAV. Xoá nhiều dòng dùng âm riêng, cả hai âm xoá thay âm đặt và tăng tốc 0,075 mỗi bậc combo đến 1,6×. Nhạc menu tự dừng khi rời Menu. `RestartIntent` bắt đầu ván mới từ menu hoặc Game Over; tiếp tục sau tạm dừng giữ nguyên ván và phát âm riêng. Âm phá kỷ lục phát một lần khi vượt điểm cao nhất đầu ván.
+- `audio.rs` đọc 13 WAV từ `assets/sounds` cạnh EXE. Xoá nhiều dòng dùng âm riêng, cả hai âm xoá thay âm đặt và tăng tốc 0,075 mỗi bậc combo đến 1,6×. Nhạc menu tự dừng khi rời Menu. `RestartIntent` bắt đầu ván mới từ menu hoặc Game Over; tiếp tục sau tạm dừng giữ nguyên ván và phát âm riêng. Âm phá kỷ lục phát một lần khi vượt điểm cao nhất đầu ván.
+- `media.rs` nạp texture tĩnh từ `assets/images` cạnh EXE, dùng hàm vẽ gốc khi thiếu PNG. Workflow portable chạy `--export-images` để tạo bộ ảnh mặc định. Gradient động vẫn cập nhật mỗi frame.
 - `menu_decor.rs` dùng mảnh từ catalog cho nền menu. Phiên bản lấy từ Cargo, số build từ `GITHUB_RUN_NUMBER` hoặc số commit cục bộ. Khi tạm dừng hoặc hết ván, người chơi có thể về menu bằng chuột hoặc cảm ứng.
 - **D-023–024:** nhúng Be Vietnam Pro (Regular, Bold, BoldItalic). Dùng icon tự vẽ hoặc SVG nhúng có giấy phép, không dùng emoji trong UI.
 

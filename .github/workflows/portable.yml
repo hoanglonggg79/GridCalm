@@ -42,14 +42,20 @@ jobs:
           }
           "name=$name" >> $env:GITHUB_OUTPUT
 
-      - name: Build release (single exe, no dynamic_linking)
+      - name: Build release (no dynamic_linking)
         run: cargo build --locked --release -p gridcalm-app
 
       - name: Stage portable files
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path dist | Out-Null
+          New-Item -ItemType Directory -Path dist/assets/sounds -Force | Out-Null
           Copy-Item target/release/gridcalm-app.exe dist/GridCalm.exe
+          Copy-Item crates/app/assets/sounds/*.wav dist/assets/sounds/
+          $export = Start-Process -FilePath ./dist/GridCalm.exe -ArgumentList '--export-images' -Wait -PassThru
+          if ($export.ExitCode -ne 0) { throw 'PNG export failed' }
+          if (@(Get-ChildItem dist/assets/images/*.png).Count -ne 23) { throw 'Incomplete textures' }
+          if (@(Get-ChildItem dist/assets/sounds/*.wav).Count -ne 13) { throw 'Incomplete audio' }
+          Get-Item dist/GridCalm.exe | Select-Object Name, Length
           Copy-Item README.md, changelogs.md, LICENSE dist/
           Copy-Item crates/app/assets/fonts/OFL.txt dist/BeVietnamPro-OFL.txt
 

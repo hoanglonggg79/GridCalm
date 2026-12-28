@@ -1,6 +1,6 @@
 # Âm thanh cho GridCalm
 
-Các file WAV đã được chuyển đổi và đang được nhúng vào executable từ thư mục này. Các file MP3 được giữ lại làm bản nguồn; build không sử dụng chúng.
+Workflow portable chép các file WAV vào `assets/sounds/` cạnh EXE. Các file MP3 được giữ lại làm bản nguồn; build không sử dụng chúng.
 
 ## Sáu file ưu tiên
 

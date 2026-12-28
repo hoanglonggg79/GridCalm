@@ -16,6 +16,7 @@ mod core_bridge;
 mod ghost;
 mod i18n;
 mod input;
+mod media;
 mod menu_art;
 mod menu_decor;
 mod persistence;
@@ -55,6 +56,10 @@ pub enum AppState {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--export-images")) {
+        media::export_images();
+        return;
+    }
     let localization = Localization::new();
     let title = localization.t("game.title");
 
@@ -166,12 +171,14 @@ fn setup(
     let bold_italic = fonts.add(Font::from_bytes(
         include_bytes!("../assets/fonts/BeVietnamPro-BoldItalic.ttf").to_vec(),
     ));
-    let (menu_grad, menu_art) = menu_art::load_menu_assets(&mut images);
-    let block_art = block_art::load(&mut images);
+    let root = media::asset_root();
+    let mut textures = media::Textures::new(&mut images, root.join("images"));
+    let (menu_grad, menu_art) = menu_art::load_menu_assets(&mut textures);
+    let block_art = block_art::load(&mut textures);
     board::spawn_board(&mut commands, &block_art);
     tray::spawn_tray(&mut commands, &block_art);
     ghost::spawn_ghost_pools(&mut commands, &block_art);
-    audio::load_sfx(&mut commands, &mut audio_assets);
+    audio::load_sfx(&mut commands, &mut audio_assets, &root.join("sounds"));
     vfx::spawn_vfx_pools(&mut commands, bold_italic.clone(), &block_art);
     let classic_theme = ui::ClassicTheme {
         regular: regular.clone(),
@@ -234,7 +241,8 @@ mod tests {
             .world()
             .resource::<audio::SfxAssets>()
             .game_start
-            .clone();
+            .clone()
+            .expect("game_start.wav");
         app.world_mut().write_message(PlaceIntent {
             slot: 0,
             x: 0,

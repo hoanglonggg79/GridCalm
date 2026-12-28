@@ -10,6 +10,8 @@ Bản thử mới nhất: mở [CI trên main](https://github.com/hoanglonggg79/
 
 Tải ZIP Windows x64 từ [Releases](https://github.com/hoanglonggg79/GridCalm/releases), giải nén rồi mở `GridCalm.exe`. Bản phát hành có thể cũ hơn nhánh `main`. File chưa ký số nên Windows có thể hiện cảnh báo SmartScreen.
 
+Giải nén **cả thư mục `assets`** cạnh `GridCalm.exe`. Game đọc `assets/sounds/*.wav` và `assets/images/*.png` khi mở, kể cả qua shortcut. Có thể thay file cùng tên rồi khởi động lại game. Nếu thiếu file, âm tương ứng sẽ tắt hoặc texture sẽ được vẽ lại bằng code.
+
 ## Chơi Classic
 
 Đặt hết ba mảnh để nhận khay mới. Hàng và cột đầy được xoá cùng lúc. Xoá tiếp trong ba lượt đặt kế tiếp để giữ combo. Ván kết thúc khi không còn mảnh nào trong khay đặt được.
@@ -47,10 +49,10 @@ cargo run -p gridcalm-app --features dev
 cargo build --release --locked -p gridcalm-app
 ```
 
-File build là `target/release/gridcalm-app.exe`. Workflow Release đổi tên thành `GridCalm.exe` khi đóng gói. Xem [thiết kế và CI](DESIGN.md) và [danh sách âm thanh cần chuẩn bị](crates/app/assets/sounds/README.md).
+Workflow portable tự đóng gói `GridCalm.exe` cùng assets. Khi tự build release, chép `crates/app/assets/sounds/*.wav` vào `target/release/assets/sounds/`. Chạy `target/release/gridcalm-app.exe --export-images` để xuất PNG mặc định khi thư mục `target/release/assets/images` chưa tồn tại. Bản debug tự tìm `crates/app/assets` nếu chưa có `assets` cạnh EXE.
 
 ## Giấy phép và tài nguyên
 
 - Mã nguồn: [LICENSE](LICENSE). Icon ứng dụng tạo từ `grid.png`.
 - Be Vietnam Pro Regular, Bold và BoldItalic: [SIL Open Font License 1.1](crates/app/assets/fonts/OFL.txt).
-- Texture được tạo bằng code; nhạc menu và các SFX chính được nhúng từ `assets/sounds/*.wav` vào executable.
+- Texture tĩnh được xuất từ code thành PNG khi đóng gói. [Nhạc menu và hiệu ứng](crates/app/assets/sounds/README.md) dùng WAV ngoài EXE.

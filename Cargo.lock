@@ -2980,8 +2980,10 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "gridcalm-core",
+ "image",
  "keyring",
  "open",
+ "rodio",
  "serde",
  "serde_json",
  "toml 0.8.23",

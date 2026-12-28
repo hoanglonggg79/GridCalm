@@ -18,22 +18,24 @@ pub enum Cue {
     NewBest,
 }
 
-/// Handle các SFX đã tổng hợp một lần lúc khởi động.
+type Sound = Option<Handle<AudioSource>>;
+
+/// Thiếu một WAV chỉ tắt âm tương ứng.
 #[derive(Resource, Clone)]
 pub struct SfxAssets {
-    pub place: Handle<AudioSource>,
-    pub clear: Handle<AudioSource>,
-    pub gameover: Handle<AudioSource>,
-    pub click: Handle<AudioSource>,
-    pub game_start: Handle<AudioSource>,
-    pub menu_theme: Handle<AudioSource>,
-    pick: Handle<AudioSource>,
-    back: Handle<AudioSource>,
-    refill: Handle<AudioSource>,
-    multi: Handle<AudioSource>,
-    pause: Handle<AudioSource>,
-    resume: Handle<AudioSource>,
-    record: Handle<AudioSource>,
+    place: Sound,
+    clear: Sound,
+    gameover: Sound,
+    click: Sound,
+    pub game_start: Sound,
+    menu_theme: Sound,
+    pick: Sound,
+    back: Sound,
+    refill: Sound,
+    multi: Sound,
+    pause: Sound,
+    resume: Sound,
+    record: Sound,
 }
 
 #[derive(Component)]
@@ -61,28 +63,42 @@ impl Plugin for AudioPlugin {
     }
 }
 
-/// Nạp các WAV nhúng vào executable (gọi từ `main::setup`).
-pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>) {
-    let mut load = |bytes: &'static [u8]| {
-        assets.add(AudioSource {
-            bytes: bytes.to_vec().into(),
-        })
+fn read_sound(path: &std::path::Path) -> Option<AudioSource> {
+    let source = AudioSource {
+        bytes: std::fs::read(path).ok()?.into(),
+    };
+    // Bevy unwrap khi mở decoder: kiểm tra trước khi tạo AudioPlayer.
+    rodio::Decoder::builder()
+        .with_byte_len(source.bytes.len() as u64)
+        .with_data(std::io::Cursor::new(source.clone()))
+        .build()
+        .ok()?;
+    Some(source)
+}
+
+pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>, dir: &std::path::Path) {
+    let mut load = |name: &str| {
+        let sound = read_sound(&dir.join(name));
+        if sound.is_none() {
+            warn!("Không đọc được âm thanh: {name}");
+        }
+        sound.map(|source| assets.add(source))
     };
 
     commands.insert_resource(SfxAssets {
-        place: load(include_bytes!("../assets/sounds/block_place.wav")),
-        clear: load(include_bytes!("../assets/sounds/line_clear.wav")),
-        gameover: load(include_bytes!("../assets/sounds/game_over.wav")),
-        click: load(include_bytes!("../assets/sounds/ui_click.wav")),
-        game_start: load(include_bytes!("../assets/sounds/game_start.wav")),
-        menu_theme: load(include_bytes!("../assets/sounds/menu_theme.wav")),
-        pick: load(include_bytes!("../assets/sounds/block_pick.wav")),
-        back: load(include_bytes!("../assets/sounds/block_return.wav")),
-        refill: load(include_bytes!("../assets/sounds/tray_refill.wav")),
-        multi: load(include_bytes!("../assets/sounds/multi_clear.wav")),
-        pause: load(include_bytes!("../assets/sounds/pause.wav")),
-        resume: load(include_bytes!("../assets/sounds/resume.wav")),
-        record: load(include_bytes!("../assets/sounds/new_best.wav")),
+        place: load("block_place.wav"),
+        clear: load("line_clear.wav"),
+        gameover: load("game_over.wav"),
+        click: load("ui_click.wav"),
+        game_start: load("game_start.wav"),
+        menu_theme: load("menu_theme.wav"),
+        pick: load("block_pick.wav"),
+        back: load("block_return.wav"),
+        refill: load("tray_refill.wav"),
+        multi: load("multi_clear.wav"),
+        pause: load("pause.wav"),
+        resume: load("resume.wav"),
+        record: load("new_best.wav"),
     });
 }
 
@@ -92,7 +108,8 @@ pub fn combo_pitch(combo: u32) -> f32 {
     1.0 + step * 0.075
 }
 
-fn spawn_sfx(commands: &mut Commands, handle: Handle<AudioSource>, volume: f32, speed: f32) {
+fn spawn_sfx(commands: &mut Commands, handle: Sound, volume: f32, speed: f32) {
+    let Some(handle) = handle else { return };
     let vol = volume.clamp(0.0, 1.0);
     if vol <= 0.0 {
         return;
@@ -117,8 +134,8 @@ fn play_cues(
     mut refills: MessageReader<TrayRefilled>,
     mut cues: MessageReader<Cue>,
 ) {
-    let mut play = |handle: &Handle<AudioSource>| {
-        spawn_sfx(&mut commands, handle.clone(), settings.0.volume, 1.0)
+    let mut play = |handle: &Sound| {
+        spawn_sfx(&mut commands, handle.clone(), settings.0.volume, 1.0);
     };
     for _ in starts.read() {
         play(&sfx.game_start);
@@ -151,11 +168,11 @@ fn sync_menu_music(
             sink.set_volume(Volume::Linear(volume));
         }
         if music.is_empty()
-            && let Some(sfx) = sfx
+            && let Some(theme) = sfx.as_ref().and_then(|s| s.menu_theme.as_ref())
         {
             commands.spawn((
                 MenuMusic,
-                AudioPlayer::new(sfx.menu_theme.clone()),
+                AudioPlayer::new(theme.clone()),
                 PlaybackSettings::LOOP.with_volume(Volume::Linear(volume)),
             ));
         }
@@ -231,6 +248,21 @@ fn sfx_on_ui_click(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_wavs_decode_and_missing_sound_is_optional() {
+        let dir = crate::media::asset_root().join("sounds");
+        let mut count = 0;
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "wav") {
+                assert!(read_sound(&path).is_some(), "{}", path.display());
+                count += 1;
+            }
+        }
+        assert_eq!(count, 13);
+        assert!(read_sound(&dir.join("missing.wav")).is_none());
+    }
 
     #[test]
     fn combo_pitch_scales_and_caps() {

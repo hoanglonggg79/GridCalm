@@ -1,4 +1,5 @@
-//! Classic: texture RGBA sinh một lần, không đọc file hay tạo ảnh mỗi frame.
+//! Classic: nạp texture một lần, tự vẽ lại nếu thiếu PNG.
+use crate::media::Textures;
 use crate::theme;
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
@@ -31,19 +32,26 @@ pub fn color_index(color: ColorId) -> usize {
     (color.as_u8() as usize).saturating_sub(1).min(6)
 }
 
-pub fn load(images: &mut Assets<Image>) -> BlockArt {
+pub fn load(images: &mut Textures) -> BlockArt {
     BlockArt {
-        blocks: ColorId::ALL.map(|id| images.add(make_block_image(id))),
-        empty: images.add(make_empty_cell_image()),
-        board: images.add(panel(512, [13, 21, 49], 18.0)),
-        tray: images.add(panel(192, [33, 51, 93], 21.0)),
-        card: images.add(panel(256, [30, 46, 87], 18.0)),
-        crown: images.add(crown()),
-        rim: images.add(texture(96, |x, y| {
-            let d = rounded(x, y, 48., 11.);
-            ([255; 3], cov(d) * cov(-d - 3.5))
-        })),
-        flash: images.add(texture(96, |x, y| ([255; 3], cov(rounded(x, y, 48., 9.))))),
+        blocks: ColorId::ALL.map(|id| {
+            let name = format!("block_{}", id.as_u8());
+            images.load(&name, || make_block_image(id))
+        }),
+        empty: images.load("empty", make_empty_cell_image),
+        board: images.load("board", || panel(512, [13, 21, 49], 18.0)),
+        tray: images.load("tray", || panel(192, [33, 51, 93], 21.0)),
+        card: images.load("card", || panel(256, [30, 46, 87], 18.0)),
+        crown: images.load("crown", crown),
+        rim: images.load("rim", || {
+            texture(96, |x, y| {
+                let d = rounded(x, y, 48., 11.);
+                ([255; 3], cov(d) * cov(-d - 3.5))
+            })
+        }),
+        flash: images.load("flash", || {
+            texture(96, |x, y| ([255; 3], cov(rounded(x, y, 48., 9.))))
+        }),
     }
 }
 

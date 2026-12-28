@@ -5,6 +5,7 @@
 //! - Icon trắng vẽ bằng SDF chống răng cưa (KHÔNG dùng emoji Unicode — D-024):
 //!   vô cực (`Classic`), bánh răng (`Setting`), mũi tên thoát (`Exit`).
 
+use crate::media::Textures;
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -194,54 +195,30 @@ pub struct MenuArtAssets {
     pub discord: Handle<Image>,
 }
 
-pub fn load_menu_assets(images: &mut Assets<Image>) -> (MenuGradientRes, MenuArtAssets) {
+pub fn load_menu_assets(images: &mut Textures) -> (MenuGradientRes, MenuArtAssets) {
     let grad = MenuGradientRes {
-        image: images.add(create_gradient_image()),
+        image: images.dynamic(create_gradient_image()),
         elapsed: 0.0,
     };
 
     let art = MenuArtAssets {
-        btn_classic: images.add(make_button_texture(
-            440,
-            116,
-            [14, 198, 162], // emerald-teal tươi
-            [7, 134, 112],  // cạnh 3D đậm
-            24.0,
-            10.0,
-            255,
-        )),
-        btn_setting: images.add(make_button_texture(
-            440,
-            116,
-            [255, 164, 24], // cam vàng ấm nổi bật
-            [196, 108, 6],  // cạnh 3D đậm
-            24.0,
-            10.0,
-            255,
-        )),
-        btn_exit: images.add(make_button_texture(
-            220,
-            68,
-            [40, 74, 134], // xanh chàm dịu
-            [22, 44, 86],  // cạnh 3D đậm
-            16.0,
-            6.0,
-            235,
-        )),
-        btn_small: images.add(make_button_texture(
-            180,
-            68,
-            [52, 130, 232],
-            [26, 82, 168],
-            16.0,
-            6.0,
-            255,
-        )),
-        icon_infinity: images.add(make_infinity_icon(96)),
-        icon_gear: images.add(make_gear_icon(96)),
-        icon_exit: images.add(make_exit_icon(64)),
-        youtube: images.add(social_icon(false)),
-        discord: images.add(social_icon(true)),
+        btn_classic: images.load("btn_classic", || {
+            make_button_texture(440, 116, [14, 198, 162], [7, 134, 112], 24.0, 10.0, 255)
+        }),
+        btn_setting: images.load("btn_setting", || {
+            make_button_texture(440, 116, [255, 164, 24], [196, 108, 6], 24.0, 10.0, 255)
+        }),
+        btn_exit: images.load("btn_exit", || {
+            make_button_texture(220, 68, [40, 74, 134], [22, 44, 86], 16.0, 6.0, 235)
+        }),
+        btn_small: images.load("btn_small", || {
+            make_button_texture(180, 68, [52, 130, 232], [26, 82, 168], 16.0, 6.0, 255)
+        }),
+        icon_infinity: images.load("icon_infinity", || make_infinity_icon(96)),
+        icon_gear: images.load("icon_gear", || make_gear_icon(96)),
+        icon_exit: images.load("icon_exit", || make_exit_icon(64)),
+        youtube: images.load("youtube", || social_icon(false)),
+        discord: images.load("discord", || social_icon(true)),
     };
     (grad, art)
 }
