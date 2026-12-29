@@ -11,6 +11,7 @@ use gridcalm_core::piece::ColorId;
 pub struct BlockArt {
     blocks: [Handle<Image>; 7],
     pub empty: Handle<Image>,
+    pub backdrop: Handle<Image>,
     pub board: Handle<Image>,
     pub tray: Handle<Image>,
     pub crown: Handle<Image>,
@@ -39,8 +40,26 @@ pub fn load(images: &mut Textures) -> BlockArt {
             images.load(&name, || make_block_image(id))
         }),
         empty: images.load("empty", make_empty_cell_image),
+        backdrop: images.dynamic(texture(256, |x, y| {
+            // Hai quầng sáng chéo nhau, giữ vùng quanh bàn tối để nổi khối.
+            let glow = |cx: f32, cy: f32| {
+                (1. - ((x - cx) / 205.).powi(2) - ((y - cy) / 205.).powi(2))
+                    .max(0.)
+                    .powi(2)
+            };
+            let blue = glow(35., 0.);
+            let teal = glow(225., 256.);
+            (
+                [
+                    (20. + 36. * blue) as u8,
+                    (32. + 54. * blue + 62. * teal) as u8,
+                    (77. + 92. * blue + 48. * teal) as u8,
+                ],
+                1.,
+            )
+        })),
         board: images.load("board", || panel(512, [13, 21, 49], 18.0)),
-        tray: images.load("tray", || panel(192, [33, 51, 93], 21.0)),
+        tray: images.load("tray", || panel(192, [37, 60, 107], 21.0)),
         card: images.load("card", || panel(256, [30, 46, 87], 18.0)),
         crown: images.load("crown", crown),
         rim: images.load("rim", || {
@@ -147,7 +166,15 @@ fn make_empty_cell_image() -> Image {
 fn panel(size: u32, color: [u8; 3], radius: f32) -> Image {
     texture(size, |x, y| {
         let d = rounded(x, y, size as f32 / 2., radius);
-        let rgb = if d > -2. { color.map(|c| c + 9) } else { color };
+        let t = y / size as f32;
+        let light = if d > -2.5 {
+            58. - 44. * t
+        } else if d > -6. && t > 0.94 {
+            -12.
+        } else {
+            12. * (1. - t).powi(2)
+        };
+        let rgb = color.map(|c| (c as f32 + light) as u8);
         (rgb, cov(d))
     })
 }

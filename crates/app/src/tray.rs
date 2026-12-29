@@ -7,13 +7,13 @@
 use crate::AppState;
 use crate::block_art::BlockArt;
 use crate::core_bridge::SessionRes;
-use crate::input::HeldPiece;
+use crate::input::{CursorWorld, HeldPiece};
 use crate::theme;
 use bevy::prelude::*;
 
 /// Đánh dấu nền slot tray để ẩn cùng các ô mảnh khi ở Menu.
 #[derive(Component)]
-pub struct TrayPanel;
+pub struct TrayPanel(usize);
 
 #[derive(Component, Clone, Copy, Debug)]
 pub struct TrayCell {
@@ -32,9 +32,9 @@ impl Plugin for TrayPlugin {
 
 /// Spawn nền 3 slot + pool 27 sprite ô (ẩn) một lần (gọi từ `main::setup`).
 pub fn spawn_tray(commands: &mut Commands, art: &BlockArt) {
-    for &x in &theme::TRAY_SLOT_X {
+    for (slot, &x) in theme::TRAY_SLOT_X.iter().enumerate() {
         commands.spawn((
-            TrayPanel,
+            TrayPanel(slot),
             Sprite {
                 image: art.tray.clone(),
                 custom_size: Some(Vec2::new(260.0, 272.0)),
@@ -65,13 +65,14 @@ fn sync_tray(
     session: Res<SessionRes>,
     art: Res<BlockArt>,
     held: Res<HeldPiece>,
+    cursor: Res<CursorWorld>,
     mut cells: Query<(&TrayCell, &mut Sprite, &mut Transform, &mut Visibility)>,
-    mut panels: Query<&mut Visibility, (With<TrayPanel>, Without<TrayCell>)>,
+    mut panels: Query<(&TrayPanel, &mut Sprite, &mut Visibility), Without<TrayCell>>,
 ) {
     // Tray thuộc ván đấu: ẩn hẳn ở Menu (nền slot lẫn ô mảnh) — không trông
     // chờ overlay phủ kín như trước.
     if *state.get() == AppState::Menu {
-        for mut vis in &mut panels {
+        for (_, _, mut vis) in &mut panels {
             *vis = Visibility::Hidden;
         }
         for (_, _, _, mut vis) in &mut cells {
@@ -79,10 +80,23 @@ fn sync_tray(
         }
         return;
     }
-    for mut vis in &mut panels {
-        *vis = Visibility::Visible;
-    }
     let held_slot = held.0.as_ref().map(|h| h.slot);
+    let focused = held_slot.or_else(|| {
+        cursor
+            .0
+            .and_then(|pos| theme::tray_hit(pos, session.0.tray().slots()))
+            .map(|hit| hit.0)
+    });
+    for (panel, mut sprite, mut vis) in &mut panels {
+        *vis = Visibility::Visible;
+        sprite.color = if session.0.tray().get(panel.0).is_none() {
+            Color::srgba(0.65, 0.7, 0.85, 0.5)
+        } else if focused == Some(panel.0) {
+            Color::srgb(1.1, 1.55, 1.45)
+        } else {
+            Color::WHITE
+        };
+    }
     for (cell, mut sprite, mut transform, mut visibility) in &mut cells {
         let piece = if held_slot == Some(cell.slot) {
             None // mảnh đang bay theo con trỏ, tray slot để trống (§3.7)

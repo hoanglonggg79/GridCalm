@@ -1,4 +1,4 @@
-//! `AudioPlugin` — nhạc menu và SFX gameplay (DESIGN §3.5, §3.13).
+//! `AudioPlugin` — nhạc nền và SFX gameplay (DESIGN §3.5, §3.13).
 
 use crate::AppState;
 use crate::core_bridge::{GameOverEv, LinesCleared, PiecePlaced, RestartIntent, TrayRefilled};
@@ -29,6 +29,7 @@ pub struct SfxAssets {
     click: Sound,
     pub game_start: Sound,
     menu_theme: Sound,
+    pub game_theme: Sound,
     pick: Sound,
     back: Sound,
     refill: Sound,
@@ -39,7 +40,7 @@ pub struct SfxAssets {
 }
 
 #[derive(Component)]
-struct MenuMusic;
+struct BackgroundMusic;
 
 pub struct AudioPlugin;
 
@@ -59,7 +60,7 @@ impl Plugin for AudioPlugin {
                     .in_set(crate::core_bridge::Turn::Display),
             )
             .add_systems(OnEnter(AppState::Paused), play_pause)
-            .add_systems(Update, sync_menu_music);
+            .add_systems(Update, sync_music);
     }
 }
 
@@ -92,6 +93,11 @@ pub fn load_sfx(commands: &mut Commands, assets: &mut Assets<AudioSource>, dir: 
         click: load("ui_click.wav"),
         game_start: load("game_start.wav"),
         menu_theme: load("menu_theme.wav"),
+        game_theme: if dir.join("game_theme.wav").exists() {
+            load("game_theme.wav")
+        } else {
+            None
+        },
         pick: load("block_pick.wav"),
         back: load("block_return.wav"),
         refill: load("tray_refill.wav"),
@@ -153,33 +159,59 @@ fn play_cues(
     }
 }
 
-fn sync_menu_music(
+fn sync_music(
     mut commands: Commands,
     state: Res<State<AppState>>,
     settings: Res<SettingsRes>,
-    sfx: Option<Res<SfxAssets>>,
-    music: Query<Entity, With<MenuMusic>>,
-    mut sinks: Query<&mut AudioSink, With<MenuMusic>>,
+    sfx: Res<SfxAssets>,
+    mut music: Query<
+        (
+            Entity,
+            &AudioPlayer,
+            &mut PlaybackSettings,
+            Option<&mut AudioSink>,
+        ),
+        With<BackgroundMusic>,
+    >,
 ) {
-    let in_menu = *state.get() == AppState::Menu;
-    if in_menu {
-        let volume = settings.0.volume.clamp(0.0, 1.0);
-        for mut sink in &mut sinks {
-            sink.set_volume(Volume::Linear(volume));
-        }
-        if music.is_empty()
-            && let Some(theme) = sfx.as_ref().and_then(|s| s.menu_theme.as_ref())
-        {
-            commands.spawn((
-                MenuMusic,
-                AudioPlayer::new(theme.clone()),
-                PlaybackSettings::LOOP.with_volume(Volume::Linear(volume)),
-            ));
-        }
-    } else {
-        for entity in &music {
+    let theme = match state.get() {
+        AppState::Menu => sfx.menu_theme.as_ref(),
+        AppState::Playing | AppState::Paused => sfx.game_theme.as_ref(),
+        AppState::GameOver => None,
+    };
+    let paused = *state.get() == AppState::Paused;
+    let volume = Volume::Linear(settings.0.volume.clamp(0., 1.));
+    for (entity, player, mut playback, sink) in &mut music {
+        if theme != Some(&player.0) {
             commands.entity(entity).despawn();
+            continue;
         }
+        // Giữ nguyên vị trí phát, kể cả khi mixer chưa tạo sink.
+        if let Some(mut sink) = sink {
+            if sink.is_paused() != paused {
+                if paused {
+                    sink.pause();
+                } else {
+                    sink.play();
+                }
+            }
+            if settings.is_changed() {
+                sink.set_volume(volume);
+            }
+        } else {
+            playback.paused = paused;
+            playback.volume = volume;
+        }
+        return;
+    }
+    if let Some(theme) = theme
+        && !paused
+    {
+        commands.spawn((
+            BackgroundMusic,
+            AudioPlayer::new(theme.clone()),
+            PlaybackSettings::LOOP.with_volume(volume),
+        ));
     }
 }
 
@@ -257,7 +289,9 @@ mod tests {
             let path = file.unwrap().path();
             if path.extension().is_some_and(|ext| ext == "wav") {
                 assert!(read_sound(&path).is_some(), "{}", path.display());
-                count += 1;
+                if path != dir.join("game_theme.wav") {
+                    count += 1;
+                }
             }
         }
         assert_eq!(count, 13);

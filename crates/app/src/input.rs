@@ -282,7 +282,7 @@ fn handle_focus_lost(
     }
 }
 
-fn pause_hit(pos: Vec2) -> bool {
+pub(crate) fn pause_hit(pos: Vec2) -> bool {
     (pos - theme::PAUSE_POS).abs().max_element() <= 44.
 }
 

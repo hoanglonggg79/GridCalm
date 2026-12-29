@@ -54,7 +54,7 @@ jobs:
           $export = Start-Process -FilePath ./dist/GridCalm.exe -ArgumentList '--export-images' -Wait -PassThru
           if ($export.ExitCode -ne 0) { throw 'PNG export failed' }
           if (@(Get-ChildItem dist/assets/images/*.png).Count -ne 23) { throw 'Incomplete textures' }
-          if (@(Get-ChildItem dist/assets/sounds/*.wav).Count -ne 13) { throw 'Incomplete audio' }
+          if (@(Get-ChildItem dist/assets/sounds/*.wav -Exclude game_theme.wav).Count -ne 13) { throw 'Incomplete audio' }
           Get-Item dist/GridCalm.exe | Select-Object Name, Length
           Copy-Item README.md, changelogs.md, LICENSE dist/
           Copy-Item crates/app/assets/fonts/OFL.txt dist/BeVietnamPro-OFL.txt

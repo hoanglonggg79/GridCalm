@@ -220,6 +220,7 @@ mod tests {
                 CorePlugin,
                 PersistencePlugin,
                 DragDropPlugin,
+                tray::TrayPlugin,
                 AudioPlugin,
                 UiPlugin,
             ))
@@ -236,7 +237,28 @@ mod tests {
                 .reset_all();
             app.update();
         };
+        // Dùng một handle riêng để kiểm tra nhạc nền ngay cả khi chưa có game_theme.wav.
+        let theme = app
+            .world_mut()
+            .resource_mut::<Assets<AudioSource>>()
+            .reserve_handle();
+        app.world_mut()
+            .resource_mut::<audio::SfxAssets>()
+            .game_theme = Some(theme.clone());
+        let game_music = |app: &mut App| {
+            app.world_mut()
+                .query::<(Entity, &AudioPlayer, &bevy::audio::PlaybackSettings)>()
+                .iter(app.world())
+                .filter(|(_, player, _)| player.0 == theme)
+                .map(|(entity, _, settings)| (entity, settings.paused))
+                .collect::<Vec<_>>()
+        };
+        assert!(game_music(&mut app).is_empty());
         press(&mut app, KeyCode::Enter);
+        let playing = game_music(&mut app);
+        assert_eq!(playing.len(), 1);
+        let track = playing[0].0;
+        assert!(!playing[0].1);
         let start = app
             .world()
             .resource::<audio::SfxAssets>()
@@ -252,11 +274,13 @@ mod tests {
         let points = app.world().resource::<SessionRes>().0.score();
         assert!(points > 0);
         press(&mut app, KeyCode::KeyP);
+        assert_eq!(game_music(&mut app), [(track, true)]);
         assert_eq!(
             *app.world().resource::<State<AppState>>().get(),
             AppState::Paused
         );
         press(&mut app, KeyCode::Escape);
+        assert_eq!(game_music(&mut app), [(track, false)]);
         assert_eq!(
             *app.world().resource::<State<AppState>>().get(),
             AppState::Playing
@@ -274,7 +298,9 @@ mod tests {
             .resource_mut::<NextState<AppState>>()
             .set(AppState::Menu);
         app.update();
+        assert!(game_music(&mut app).is_empty());
         press(&mut app, KeyCode::Space);
+        assert_eq!(game_music(&mut app).len(), 1);
         assert_eq!(app.world().resource::<SessionRes>().0.score(), 0);
         assert_eq!(app.world().resource::<ScoresRes>().previous_best, points);
     }

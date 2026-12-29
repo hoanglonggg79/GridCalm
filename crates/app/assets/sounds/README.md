@@ -2,6 +2,10 @@
 
 Workflow portable chép các file WAV vào `assets/sounds/` cạnh EXE. Các file MP3 được giữ lại làm bản nguồn; build không sử dụng chúng.
 
+## Nhạc trong ván (tuỳ chọn)
+
+`game_theme.wav` (chuyển từ `game_theme.mp3` bằng FFmpeg sang PCM 16-bit, 44,1 kHz, stereo; MP3 được giữ lại làm bản nguồn như các file khác) đọc từ thư mục này khi chạy debug và từ `assets/sounds/game_theme.wav` cạnh EXE ở bản portable. Nhạc lặp khi vào Classic, tạm dừng và tiếp tục tại vị trí cũ, dừng khi hết nước đi hoặc về menu. Nếu thiếu file, hiệu ứng `game_start.wav` và các âm khác vẫn phát bình thường.
+
 ## Sáu file ưu tiên
 
 | Tên file | Dùng lúc nào | Gợi ý |

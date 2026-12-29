@@ -14,7 +14,10 @@ score = "ĐIỂM {score}"
 best = "Kỷ lục {best}"
 combo = "COMBO ×{combo}"
 combo_mult = "COMBO ×{combo} · HỆ SỐ ×{mult}"
-hint = "Kéo khối thả vào bàn · hoặc nhấn 1/2/3 rồi click để đặt · Esc: huỷ / tạm dừng"
+score_label = "ĐIỂM"
+best_label = "KỶ LỤC"
+slot = "{key}"
+hint = "Kéo thả hoặc nhấn 1, 2, 3 rồi chọn ô   ·   Esc để huỷ hoặc tạm dừng"
 
 [menu]
 play = "Chơi ngay"

@@ -44,10 +44,11 @@ Windows Credential Manager lưu phiên GridCalm tối đa 30 ngày. Game tự ki
 Dùng Rust stable trên Windows với bộ công cụ MSVC. Chạy từ thư mục gốc:
 
 ```powershell
-cargo test --workspace --locked
 cargo run -p gridcalm-app --features dev
 cargo build --release --locked -p gridcalm-app
 ```
+
+Test chạy trên GitHub Actions ([workflow CI](.github/workflows/ci.yml)) khi push lên `main` hoặc mở pull request, thay vì chạy `cargo test` trên máy cá nhân vì workspace Bevy biên dịch rất nặng. Xem [AGENTS.md](AGENTS.md).
 
 Workflow portable tự đóng gói `GridCalm.exe` cùng assets. Khi tự build release, chép `crates/app/assets/sounds/*.wav` vào `target/release/assets/sounds/`. Chạy `target/release/gridcalm-app.exe --export-images` để xuất PNG mặc định khi thư mục `target/release/assets/images` chưa tồn tại. Bản debug tự tìm `crates/app/assets` nếu chưa có `assets` cạnh EXE.
 

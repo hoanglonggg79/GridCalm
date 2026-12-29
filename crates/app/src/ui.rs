@@ -67,6 +67,15 @@ pub struct ComboText;
 pub struct HudText;
 
 #[derive(Component)]
+struct HudHint;
+
+#[derive(Component)]
+enum GameButton {
+    Pause,
+    Action,
+}
+
+#[derive(Component)]
 pub struct GameOverScoreText;
 
 #[derive(Component)]
@@ -147,6 +156,10 @@ impl Plugin for UiPlugin {
         app.init_resource::<SettingsOpen>()
             .add_systems(
                 Update,
+                hover_game_buttons.run_if(not(in_state(AppState::Menu))),
+            )
+            .add_systems(
+                Update,
                 (handle_hud_messages, sync_overlays)
                     .chain()
                     .in_set(crate::core_bridge::Turn::Display),
@@ -174,6 +187,27 @@ impl Plugin for UiPlugin {
     }
 }
 
+fn hover_game_buttons(
+    state: Res<State<AppState>>,
+    camera: Option<Single<(&Camera, &GlobalTransform)>>,
+    window: Single<&Window>,
+    mut buttons: Query<(&GameButton, &mut Transform, &mut Sprite)>,
+) {
+    let cursor = crate::input::cursor_world(camera, window);
+    for (button, mut tf, mut sprite) in &mut buttons {
+        let hovered = cursor.is_some_and(|p| match button {
+            GameButton::Pause => *state.get() == AppState::Playing && crate::input::pause_hit(p),
+            GameButton::Action => hit_rect(p, tf.translation.truncate(), ACTION_SIZE),
+        });
+        tf.scale = Vec3::splat(if hovered { 1.045 } else { 1. });
+        sprite.color = if hovered {
+            Color::srgb(1.12, 1.12, 1.12)
+        } else {
+            Color::WHITE
+        };
+    }
+}
+
 fn spawn_actions(
     parent: &mut ChildSpawnerCommands,
     center: Vec2,
@@ -188,6 +222,7 @@ fn spawn_actions(
     ] {
         parent
             .spawn((
+                GameButton::Action,
                 Sprite {
                     image: image.clone(),
                     custom_size: Some(ACTION_SIZE),
@@ -393,36 +428,127 @@ pub fn spawn_hud(
         bold_italic,
         block_art,
     } = classic;
-    for (pos, size, image) in [
-        (Vec2::new(-365., 591.), 58., block_art.crown.clone()),
-        (theme::PAUSE_POS, 80., block_art.tray.clone()),
+    commands.spawn((
+        HudText,
+        OverlayPanel,
+        Sprite::from_image(block_art.backdrop.clone()),
+        Transform::from_xyz(0., 0., -10.),
+        Visibility::Hidden,
+    ));
+    // Các cụm ô mờ ở rìa canvas gợi hình mảnh ghép, nằm sau bàn chơi.
+    for (x, y, angle, shape) in [
+        (-495., 380., 0.28, [(0, 0), (0, 1), (0, 2), (1, 0)]),
+        (485., 100., -0.22, [(0, 0), (1, 0), (0, 1), (0, -1)]),
+        (-525., -225., -0.32, [(0, 0), (1, 0), (1, 1), (2, 1)]),
+        (520., -500., 0.3, [(0, 0), (-1, 0), (0, 1), (-1, 1)]),
+    ] {
+        commands
+            .spawn((
+                HudText,
+                Transform::from_xyz(x, y, -6.).with_rotation(Quat::from_rotation_z(angle)),
+                Visibility::Hidden,
+            ))
+            .with_children(|parent| {
+                for (dx, dy) in shape {
+                    parent.spawn((
+                        Sprite {
+                            image: block_art.flash.clone(),
+                            color: Color::srgba(0.7, 0.9, 1., 0.065),
+                            custom_size: Some(Vec2::splat(38.)),
+                            ..default()
+                        },
+                        Transform::from_xyz(dx as f32 * 43., dy as f32 * 43., 0.),
+                    ));
+                }
+            });
+    }
+    for (pos, size, image, z) in [
+        (
+            Vec2::new(-289., 590.),
+            Vec2::new(226., 94.),
+            block_art.card.clone(),
+            2.,
+        ),
+        (
+            Vec2::new(-355., 590.),
+            Vec2::splat(61.),
+            block_art.crown.clone(),
+            3.,
+        ),
     ] {
         commands.spawn((
             HudText,
             Sprite {
                 image,
-                custom_size: Some(Vec2::splat(size)),
+                custom_size: Some(size),
                 ..default()
             },
-            Transform::from_translation(pos.extend(3.)),
+            Transform::from_translation(pos.extend(z)),
             Visibility::Hidden,
         ));
     }
-    for dx in [-10., 10.] {
+    commands
+        .spawn((
+            HudText,
+            GameButton::Pause,
+            Sprite {
+                image: menu_art.btn_small.clone(),
+                custom_size: Some(Vec2::splat(88.)),
+                ..default()
+            },
+            Transform::from_translation(theme::PAUSE_POS.extend(3.)),
+            Visibility::Hidden,
+        ))
+        .with_children(|parent| {
+            for dx in [-10., 10.] {
+                parent.spawn((
+                    Sprite::from_color(Color::WHITE, Vec2::new(10., 36.)),
+                    Transform::from_xyz(dx, 4., 1.),
+                ));
+            }
+        });
+    for (key, x, y, color) in [
+        ("hud.best_label", -252., 611., Color::srgb_u8(255, 220, 128)),
+        ("hud.score_label", 0., 641., Color::srgb_u8(144, 242, 234)),
+    ] {
+        text_entity(
+            commands,
+            bold.clone(),
+            loc.t(key),
+            21.,
+            color,
+            Vec3::new(x, y, 4.),
+        )
+        .insert((HudText, Visibility::Hidden));
+    }
+    for (i, &x) in theme::TRAY_SLOT_X.iter().enumerate() {
         commands.spawn((
             HudText,
-            Sprite::from_color(Color::WHITE, Vec2::new(10., 36.)),
-            Transform::from_translation((theme::PAUSE_POS + Vec2::X * dx).extend(4.)),
+            Sprite {
+                image: block_art.card.clone(),
+                custom_size: Some(Vec2::new(54., 43.)),
+                ..default()
+            },
+            Transform::from_xyz(x, -586., 2.),
             Visibility::Hidden,
         ));
+        text_entity(
+            commands,
+            bold.clone(),
+            loc.t_fmt("hud.slot", &[("key", &(i + 1).to_string())]),
+            25.,
+            theme::TEXT_MAIN,
+            Vec3::new(x, -585., 3.),
+        )
+        .insert((HudText, Visibility::Hidden));
     }
     text_entity(
         commands,
         bold_italic.clone(),
         loc.t_fmt("hud.number", &[("score", "0")]),
-        86.,
+        78.,
         Color::WHITE,
-        Vec3::new(0., 605., 4.),
+        Vec3::new(0., 579., 4.),
     )
     .insert((
         ScoreText,
@@ -437,18 +563,18 @@ pub fn spawn_hud(
         commands,
         bold.clone(),
         loc.t_fmt("hud.number", &[("score", "0")]),
-        35.,
+        33.,
         Color::srgb_u8(255, 215, 71),
-        Vec3::new(-255., 590., 4.),
+        Vec3::new(-252., 574., 4.),
     )
     .insert((BestText, HudText, Visibility::Hidden));
     let mut combo = text_entity(
         commands,
         bold.clone(),
         loc.t_fmt("hud.combo", &[("combo", "2")]),
-        24.0,
+        30.0,
         theme::ACCENT,
-        Vec3::new(0.0, 539.0, 4.0),
+        Vec3::new(0.0, -639.0, 4.0),
     );
     combo
         .insert(ComboText)
@@ -458,11 +584,11 @@ pub fn spawn_hud(
         commands,
         regular.clone(),
         loc.t("hud.hint"),
-        24.0,
-        theme::TEXT_DIM,
-        Vec3::new(0.0, -618.0, 4.0),
+        23.0,
+        Color::srgb_u8(197, 216, 246),
+        Vec3::new(0.0, -639.0, 4.0),
     );
-    hint.insert(HudText).insert(Visibility::Hidden);
+    hint.insert((HudText, HudHint, Visibility::Hidden));
 
     // Overlay tạm dừng.
     let mut panel = commands.spawn((
@@ -477,6 +603,14 @@ pub fn spawn_hud(
     ));
     panel.with_children(|parent| {
         // Thẻ phía sau chữ Tạm dừng.
+        parent.spawn((
+            Sprite {
+                image: menu_art.icon_infinity.clone(),
+                custom_size: Some(Vec2::splat(90.)),
+                ..default()
+            },
+            Transform::from_xyz(0., 245., 1.),
+        ));
         parent.spawn((
             PauseOverlay,
             Sprite {
@@ -526,6 +660,14 @@ pub fn spawn_hud(
     ));
     panel.with_children(|parent| {
         // Thẻ phía sau chữ Game Over.
+        parent.spawn((
+            Sprite {
+                image: block_art.crown.clone(),
+                custom_size: Some(Vec2::splat(104.)),
+                ..default()
+            },
+            Transform::from_xyz(0., 330., 1.),
+        ));
         parent.spawn((
             GameOverOverlay,
             Sprite {
@@ -1368,6 +1510,7 @@ fn handle_hud_messages(
 
 fn sync_overlays(
     state: Res<State<AppState>>,
+    session: Res<SessionRes>,
     settings_open: Res<SettingsOpen>,
     scores: Res<ScoresRes>,
     camera: Query<&Projection, With<Camera2d>>,
@@ -1381,6 +1524,7 @@ fn sync_overlays(
             Has<SettingsOverlay>,
             Has<NewBestText>,
             Has<ComboText>,
+            Has<HudHint>,
         ),
         Or<(
             With<PauseOverlay>,
@@ -1402,11 +1546,13 @@ fn sync_overlays(
         }
     }
     let cur = *state.get();
-    for (mut vis, pause, over, menu, settings, new_best, combo) in &mut layers {
+    for (mut vis, pause, over, menu, settings, new_best, combo, hint) in &mut layers {
         if combo && cur != AppState::Menu {
             continue;
         }
-        let show = if new_best {
+        let show = if hint {
+            cur == AppState::Playing && session.0.combo() < 2
+        } else if new_best {
             cur == AppState::GameOver && scores.new_best()
         } else if pause {
             cur == AppState::Paused
