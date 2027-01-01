@@ -106,6 +106,9 @@ fn animate(
     mut restart: MessageWriter<RestartIntent>,
     mut next: ResMut<NextState<AppState>>,
 ) {
+    if !transition.active() {
+        return;
+    }
     if let Some(destination) = transition.advance(time.delta_secs().min(0.05)) {
         match destination {
             Destination::Playing => {
