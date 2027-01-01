@@ -1,3 +1,9 @@
+## Experimental DX12 sprite backport
+
+- Vendor the published bevy_sprite_render 0.20.1 crate and apply the exact sprite shader fix from Bevy PR #26657 through Cargo's local patch mechanism.
+- Keep other locked dependency versions intact. Build/test the experimental branch in CI and label its portable artifact dx12-backport, with upstream licenses and acceptance instructions included.
+- Allow visual/gameplay acceptance on the patched build once verified on the reference Intel HD 620; R-8 remains open pending that check.
+
 ## Account linking recovery
 
 - Refresh the account profile after cancelling a link whose response may have been lost, including cancellation retries and late cancellation commands.

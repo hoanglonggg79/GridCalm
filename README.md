@@ -2,9 +2,11 @@
 
 Game xếp khối 8×8 cho Windows x64. Chơi Classic bằng chuột, touchpad hoặc cảm ứng, giao diện tiếng Việt. Game chạy ngoại tuyến và lưu dữ liệu trên máy.
 
-**Đang phát triển — lỗi hiển thị DX12 (R-8).** Trên máy Intel HD 620, một số ô biến mất và hình nút lệch khỏi vùng bấm. Việc nghiệm thu hình ảnh, điều khiển, gameplay và cân bằng đang chờ bản Bevy stable có bản vá. Xem [tình trạng và lộ trình](DESIGN.md#4-lộ-trình).
+**Nhánh thử nghiệm sửa hiển thị DX12 (R-8).** Bản Bevy 0.20.1 gốc có lỗi một số ô biến mất và hình nút lệch khỏi vùng bấm trên Intel HD 620. Nhánh `experimental/dx12-sprite-backport` giữ 0.20.1, dùng crate sprite đã đưa vào repo với đúng bản vá upstream #26657. Chưa xác nhận hết lỗi trên máy tham chiếu; R-8 vẫn mở. Xem [nguồn bản vá và cách nghiệm thu](vendor/README.md), [tình trạng và lộ trình](DESIGN.md#4-lộ-trình).
 
 ## Chạy trên Windows
+
+Bản chữa cháy: mở [CI nhánh DX12 backport](https://github.com/hoanglonggg79/GridCalm/actions/workflows/ci.yml?query=branch%3Aexperimental%2Fdx12-sprite-backport), chọn lần chạy thành công rồi tải artifact có đuôi **dx12-backport**. Giải nén vào thư mục riêng và chạy `GridCalm.exe`; game vẫn dùng chung dữ liệu và phiên tài khoản trên máy với bản cũ. Cần kiểm tra hình ảnh thật trước khi dùng bản này để nghiệm thu gameplay.
 
 Bản thử mới nhất: mở [CI trên main](https://github.com/hoanglonggg79/GridCalm/actions/workflows/ci.yml?query=branch%3Amain), chọn lần chạy thành công rồi tải **GridCalm-…-win-x64** trong **Artifacts** (cần đăng nhập GitHub, lưu 14 ngày). Giải nén và chạy `GridCalm.exe`.
 

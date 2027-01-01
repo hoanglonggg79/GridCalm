@@ -1,6 +1,6 @@
 # GridCalm — thiết kế Classic
 
-**Checkpoint hiện tại:** đã triển khai Classic Glossy Bevel, HUD dạng thẻ điểm/kỷ lục, nhạc trong ván và hộp thoại Google/Discord có liên kết tài khoản. Backend có CI riêng tư, giới hạn lưu lượng và cleanup định kỳ. R-8 còn mở. Các thông số dưới đây mô tả code hiện tại, chưa phải kết quả nghiệm thu.
+**Checkpoint hiện tại:** đã triển khai Classic Glossy Bevel, HUD dạng thẻ điểm/kỷ lục, nhạc trong ván và hộp thoại Google/Discord có liên kết tài khoản. Backend có CI riêng tư, giới hạn lưu lượng và cleanup định kỳ. Nhánh thử nghiệm có backport bản vá DX12 upstream cho Bevy 0.20.1; R-8 còn mở, chờ nghiệm thu trên Intel HD 620. Các thông số dưới đây mô tả code hiện tại, chưa phải kết quả nghiệm thu.
 
 ## 1. Phạm vi
 
@@ -99,7 +99,9 @@ Rust edition 2024, Bevy 0.20.1 theo `Cargo.lock`, tắt feature mặc định, b
 
 Ngày 25/12/2026, Windows 10, Intel HD 620 driver 31.0.101.2146, 1280×720, Bevy 0.20.1: cả FXC và DXC đều cho nền nút lệch chữ, khung bàn lệch xuống phải, hàng cuối chỉ còn 4/8 ô, khay và HUD sai. DXC động dùng `dxcompiler.dll` từ Windows SDK; kiểm tra compiler thực tế qua log.
 
-[Bevy #26509](https://github.com/bevyengine/bevy/issues/26509) đã đóng qua [PR #26657](https://github.com/bevyengine/bevy/pull/26657). **R-8 của GridCalm vẫn mở.** Giữ 0.20.1 đến khi có bản stable chứa bản sửa; không hạ phiên bản, dùng nhánh dev hay vá shader lúc chạy.
+[Bevy #26509](https://github.com/bevyengine/bevy/issues/26509) đã đóng qua [PR #26657](https://github.com/bevyengine/bevy/pull/26657). **R-8 của GridCalm vẫn mở.** Theo quyết định mới, cho phép nhánh `experimental/dx12-sprite-backport` dùng backport chính xác bản sửa upstream trên Bevy 0.20.1 để thử nghiệm trước khi có stable mới. Không hạ phiên bản, dùng toàn bộ Bevy nhánh dev hay vá shader lúc chạy.
+
+`[patch.crates-io]` chọn `vendor/bevy_sprite_render` 0.20.1, giữ nguyên mã crate đã phát hành ngoại trừ `sprite_material.wesl` lấy đúng từ merge commit `5c485c424a0834de2a701c85af364ec72367bb22`. Shader đọc trực tiếp `vertex.instance_index` để tránh lỗi DX12 tính sai chỉ số instance. Nguồn, checksum archive, giấy phép, giới hạn và kế hoạch gỡ bản vá nằm trong [vendor/README.md](vendor/README.md). CI chạy cả test và portable trên nhánh thử nghiệm, artifact có đuôi `dx12-backport`; bản chính vẫn giữ nguyên. Build/test xanh không đủ đóng R-8.
 
 **D-026:** [Release](.github/workflows/release.yml) build ZIP portable x64 gồm `GridCalm.exe`, README, LICENSE và giấy phép font. Chạy thủ công tạo artifact; push tag `v*` còn công bố GitHub Release.
 
@@ -123,8 +125,8 @@ Ngày 25/12/2026, Windows 10, Intel HD 620 driver 31.0.101.2146, 1280×720, Bevy
 
 ## 4. Lộ trình
 
-1. **Trong khi chờ:** duy trì CI ứng dụng và CI backend riêng tư; cấu hình Worker theo `server/README.md`, kiểm tra OAuth/liên kết hai chiều trong client, đo tải trên staging và theo dõi quota. Tạm hoãn nghiệm thu hình ảnh, nút bấm, gameplay và mọi công việc cân bằng, kể cả mô phỏng.
-2. **Khi có Bevy stable chứa bản sửa:** nâng dependency và lockfile, chạy CI rồi kiểm tra lại trên máy tham chiếu. Đối chiếu vị trí nút với vùng bấm, đủ 64 ô, khung bàn, khay, HUD, ghost và VFX. Chỉ đóng R-8 khi hiển thị và điều khiển ổn định.
+1. **Thử nghiệm backport:** chạy CI nhánh DX12, tải portable và kiểm tra trên máy tham chiếu theo `vendor/README.md`. Nếu hình ảnh/vùng bấm đúng, bắt đầu nghiệm thu chơi thật và cân bằng trên bản đã vá, ghi rõ build; nếu chưa đúng, tiếp tục hoãn các công việc đó. R-8 vẫn mở tới khi có xác nhận thực tế. Song song duy trì CI app/backend, kiểm tra OAuth/liên kết trong client, đo tải staging và theo dõi quota.
+2. **Khi có Bevy stable chứa bản sửa:** nâng dependency và lockfile, gỡ bản vá vendor theo hướng dẫn, chạy CI rồi kiểm tra lại trên máy tham chiếu. Đối chiếu vị trí nút với vùng bấm, đủ 64 ô, khung bàn, khay, HUD, ghost và VFX. Chỉ đóng R-8 khi hiển thị và điều khiển ổn định; kết quả nhánh backport không thay nghiệm thu bản stable mới.
 3. **Sau khi đóng R-8:** chơi trọn ván bằng chuột, touchpad và cảm ứng; kiểm tra thả sát mép, pause, Alt-Tab, chơi lại. Sau đó mới đánh giá độ khó, điểm, combo, hiệu ứng và âm lượng.
 4. **Trước v1:** thử DPI 100/125/150/200%, cửa sổ nhỏ, 16:9, 16:10, 21:9, fullscreen, 60/144 Hz và xoá nhiều dòng. Thử ZIP trên Windows sạch: không cần Rust, không console hay `bevy_dylib`, đủ dấu tiếng Việt, lưu được từ thư mục chỉ đọc và giữ dữ liệu sau khi mở lại.
 

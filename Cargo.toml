@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/core", "crates/app"]
+exclude = ["vendor/bevy_sprite_render"]
 resolver = "2"
 
 [workspace.package]
@@ -8,6 +9,10 @@ version = "0.1.0"
 
 [workspace.dependencies]
 bevy = { version = "0.20.1", default-features = false, features = ["2d", "ui", "audio", "wav"] }
+
+# Temporary DX12 sprite fix from Bevy PR #26657; see vendor/README.md.
+[patch.crates-io]
+bevy_sprite_render = { path = "vendor/bevy_sprite_render" }
 
 [profile.dev]
 opt-level = 1

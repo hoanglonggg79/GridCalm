@@ -1,0 +1,2 @@
+# Preserve the vendored archive and patched shader bytes on Windows too.
+* -text

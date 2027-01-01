@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, experimental/dx12-sprite-backport]
   pull_request:
   workflow_dispatch:
 

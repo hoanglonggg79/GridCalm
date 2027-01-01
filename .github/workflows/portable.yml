@@ -37,6 +37,9 @@ jobs:
           $version = ($metadata.packages | Where-Object name -eq 'gridcalm-app').version
           if (!$version) { throw 'Missing app version' }
           $name = "GridCalm-v$version-build$env:GITHUB_RUN_NUMBER-$($env:GITHUB_SHA.Substring(0,7))-win-x64"
+          if ($env:GITHUB_REF_NAME -eq 'experimental/dx12-sprite-backport') {
+            $name = "$name-dx12-backport"
+          }
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $name = "GridCalm-$env:GITHUB_REF_NAME-win-x64"
           }
@@ -58,6 +61,11 @@ jobs:
           Get-Item dist/GridCalm.exe | Select-Object Name, Length
           Copy-Item README.md, changelogs.md, LICENSE dist/
           Copy-Item crates/app/assets/fonts/OFL.txt dist/BeVietnamPro-OFL.txt
+          if (Test-Path vendor/bevy_sprite_render/LICENSE-MIT) {
+            Copy-Item vendor/bevy_sprite_render/LICENSE-MIT dist/Bevy-LICENSE-MIT.txt
+            Copy-Item vendor/bevy_sprite_render/LICENSE-APACHE dist/Bevy-LICENSE-APACHE.txt
+            Copy-Item vendor/README.md dist/Bevy-DX12-backport.md
+          }
 
       - name: Upload artifact
         id: artifact
