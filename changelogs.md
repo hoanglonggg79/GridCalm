@@ -1,4 +1,9 @@
 0.1.0
+- Added Worker support for Discord OAuth and authenticated Google/Discord account linking, with a migration that preserves existing Google accounts and sessions.
+- Added linked providers to /me, pending-request cancellation, provider-specific configuration, and CI coverage for linking, conflicts, expiry and migration.
+- Documented Discord app setup and backend deployment. The client still exposes Google only; the agreed top-right account button and Google/Discord dialog are next.
+- Added looping in-game music with pause/resume and refreshed score/best cards, pause controls and tray key hints.
+- Added optional Google sign-in through Cloudflare Workers/D1 and Windows Credential Manager; local scores/settings remain shared on the device.
 - Improved CI with parallel Windows tests and downloadable portable builds on main.
 - Fixed game start sound playing on resume.
 - Added sounds for picking up and returning blocks, tray refills, multi-line clears, pause, resume and new records.

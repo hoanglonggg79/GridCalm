@@ -19,7 +19,7 @@ env:
 
 jobs:
   worker:
-    name: Google sign-in · Worker + SQLite
+    name: Google + Discord accounts · Worker + SQLite
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -39,6 +39,14 @@ Chọn **Đăng nhập với Google** ở menu chính. Nhập mã 6 chữ số h
 
 Windows Credential Manager lưu phiên GridCalm tối đa 30 ngày. Game tự kiểm tra phiên khi khởi động. Bạn có thể vào Classic ngay cả khi ngoại tuyến; kỷ lục và cài đặt vẫn lưu trên máy, dùng chung giữa các tài khoản.
 
+### Backend Google/Discord và liên kết tài khoản
+
+Mã Worker đã hỗ trợ Google, Discord và liên kết hai phương thức vào cùng một `user_id` GridCalm. Liên kết cần phiên GridCalm đang đăng nhập và xác minh nhà cung cấp mới; không tự ghép theo tên/email, không tự gộp hai tài khoản đã tạo riêng. Sau khi liên kết, đăng nhập bằng Google hoặc Discord đều trở về cùng tài khoản.
+
+**Client hiện vẫn chỉ có nút Google ở giữa menu.** Nút Đăng nhập góc trên phải, hộp thoại Google/Discord và thao tác liên kết là bước client tiếp theo, chưa có trong bản này. Chưa có đồng bộ điểm/cài đặt lên server. Việc bổ sung backend không đồng nghĩa Worker đang chạy đã được triển khai phiên bản mới.
+
+Xem [hướng dẫn tạo Discord OAuth app, migration D1 và triển khai Worker](server/README.md). Database Google hiện có cần chạy migration một lần trước khi thay Worker; tài khoản và phiên cũ được giữ nguyên.
+
 ## Phát triển
 
 Dùng Rust stable trên Windows với bộ công cụ MSVC. Chạy từ thư mục gốc:

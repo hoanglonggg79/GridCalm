@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS login_requests (
   state_hash TEXT UNIQUE,
   browser_hash TEXT,
   verifier TEXT,
+  provider TEXT NOT NULL DEFAULT 'google' CHECK(provider IN ('google','discord')),
+  intent TEXT NOT NULL DEFAULT 'login' CHECK(intent IN ('login','link')),
+  link_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  link_session_hash TEXT,
+  link_subject TEXT,
+  failure_code TEXT,
   status TEXT NOT NULL CHECK(status IN ('new','open','processing','ready','failed')),
   user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL

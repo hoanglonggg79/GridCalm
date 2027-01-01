@@ -1,6 +1,6 @@
 # GridCalm — thiết kế Classic
 
-**Checkpoint 25/12/2026:** đã triển khai Classic Glossy Bevel và quy trình đóng gói Windows. R-8 còn mở. Các thông số dưới đây mô tả code hiện tại, chưa phải kết quả nghiệm thu.
+**Checkpoint hiện tại:** đã triển khai Classic Glossy Bevel, HUD dạng thẻ điểm/kỷ lục, nhạc trong ván, Google trong client và backend Google/Discord có liên kết tài khoản. Client Discord/hộp thoại tài khoản chưa triển khai. R-8 còn mở. Các thông số dưới đây mô tả code hiện tại, chưa phải kết quả nghiệm thu.
 
 ## 1. Phạm vi
 
@@ -82,7 +82,7 @@ Rust edition 2024, Bevy 0.20.1 theo `Cargo.lock`, tắt feature mặc định, b
 
 - **D-029:** Classic Glossy Bevel thay khối phẳng. `block_art.rs` tạo texture khi khởi động. Bàn navy có 64 ô cố định. HUD có kỷ lục, điểm đếm tăng và nút tạm dừng.
 - `vfx.rs` tạo sóng xoá từ mảnh vừa đặt, dùng lại 64 sprite và 512 hạt. Hiệu ứng không chặn lượt sau. Rung nếu bật và xoá ít nhất hai dòng hoặc combo từ 4.
-- `audio.rs` đọc 13 WAV từ `assets/sounds` cạnh EXE. Xoá nhiều dòng dùng âm riêng, cả hai âm xoá thay âm đặt và tăng tốc 0,075 mỗi bậc combo đến 1,6×. Nhạc menu tự dừng khi rời Menu. `RestartIntent` bắt đầu ván mới từ menu hoặc Game Over; tiếp tục sau tạm dừng giữ nguyên ván và phát âm riêng. Âm phá kỷ lục phát một lần khi vượt điểm cao nhất đầu ván.
+- `audio.rs` đọc 13 WAV nền tảng và `game_theme.wav` tuỳ chọn từ `assets/sounds` cạnh EXE. Xoá nhiều dòng dùng âm riêng, cả hai âm xoá thay âm đặt và tăng tốc 0,075 mỗi bậc combo đến 1,6×. Nhạc menu tự dừng khi rời Menu. Nhạc trong ván lặp ở Playing, dừng tại chỗ khi Paused, tiếp tục tại vị trí cũ khi resume, kết thúc ở GameOver/Menu. `RestartIntent` bắt đầu ván mới từ menu hoặc Game Over; tiếp tục sau tạm dừng giữ nguyên ván và phát âm riêng. Âm phá kỷ lục phát một lần khi vượt điểm cao nhất đầu ván.
 - `media.rs` nạp texture tĩnh từ `assets/images` cạnh EXE, dùng hàm vẽ gốc khi thiếu PNG. Workflow portable chạy `--export-images` để tạo bộ ảnh mặc định. Gradient động vẫn cập nhật mỗi frame.
 - `menu_decor.rs` dùng mảnh từ catalog cho nền menu. Phiên bản lấy từ Cargo, số build từ `GITHUB_RUN_NUMBER` hoặc số commit cục bộ. Khi tạm dừng hoặc hết ván, người chơi có thể về menu bằng chuột hoặc cảm ứng.
 - **D-023–024:** nhúng Be Vietnam Pro (Regular, Bold, BoldItalic). Dùng icon tự vẽ hoặc SVG nhúng có giấy phép, không dùng emoji trong UI.
@@ -107,9 +107,20 @@ Ngày 25/12/2026, Windows 10, Intel HD 620 driver 31.0.101.2146, 1280×720, Bevy
 
 [vi.toml](crates/app/assets/languages/vi.toml) nhúng bằng `include_str!`, đọc qua `toml`. Dùng `Localization::t` và `t_fmt`; khoá thiếu hiện dạng `[key]`. Cập nhật test khoá trong `i18n.rs` khi thêm chuỗi.
 
+### 3.18 Tài khoản và liên kết Google/Discord
+
+- Client hiện tại dùng `auth.rs`: HTTP nền qua `ureq`, mở trình duyệt mặc định, mã ghép nối sáu chữ số trong 5 phút, polling, phiên GridCalm 30 ngày trong Windows Credential Manager. Đăng nhập tuỳ chọn, không chặn chơi Classic khi ngoại tuyến. Giao diện hiện chỉ có Google; nút giữa menu cũng dùng để huỷ, thử lại hoặc đăng xuất theo trạng thái.
+- `server/worker.js` là Cloudflare Worker ES module, D1 lưu `users`, `identities`, `login_requests`, `sessions`. Google dùng `openid profile` và PKCE; Discord dùng `identify` và confidential web client. Token nhà cung cấp chỉ dùng để lấy hồ sơ, không lưu D1 hay chuyển về game. D1 giữ hash token phiên GridCalm và poll token.
+- Mỗi người dùng GridCalm có tối đa một định danh mỗi provider; một định danh provider chỉ thuộc một người dùng. Định danh là Google `sub` hoặc Discord `id` dạng chuỗi, không dùng email/tên để ghép.
+- `POST /auth/start` mặc định Google/login để giữ tương thích client cũ. Body mới chọn `provider` và `intent`. `intent=link` lấy người dùng đích từ Bearer session; yêu cầu liên kết lưu cả hash phiên gốc. Callback chỉ xác minh và giữ định danh chờ; `/auth/poll` với đúng phiên gốc còn hiệu lực mới gắn identity trong một D1 transaction, tiêu thụ yêu cầu và trả `linked`, không tạo phiên đăng nhập mới. Huỷ trước bước này không thay đổi identity.
+- `/me` trả thêm `user.providers`. Hai phương thức đã liên kết đăng nhập về cùng `user.id`; liên kết không đổi tên/avatar hồ sơ, lần đăng nhập sau cập nhật từ nhà cung cấp vừa dùng. Xung đột trả 409 `identity_conflict`; chưa hỗ trợ merge hai tài khoản riêng, đổi identity hay unlink.
+- D1 cũ cần [migration 0002](server/migrations/0002_discord_linking.sql) trước Worker mới. `schema.sql` dành cho database mới. Google tiếp tục chạy khi Discord chưa cấu hình; `/me` và logout không phụ thuộc secrets OAuth.
+- Hướng UI đã thống nhất: nút Đăng nhập neo góc trên phải menu → hộp thoại Google/Discord; khi đăng nhập hiển thị hồ sơ, provider đã liên kết và nút liên kết provider còn lại. Chặn input menu dưới modal; đóng khi đang chờ gọi huỷ. Giữ link cộng đồng Discord riêng ở chân trang. Đây là việc client tiếp theo.
+- Điểm/cài đặt vẫn lưu trên máy, dùng chung giữa tài khoản. Cùng `user.id` là nền tảng cho đồng bộ sau này; backend hiện không nhận hay lưu tiến trình chơi.
+
 ## 4. Lộ trình
 
-1. **Trong khi chờ:** duy trì CI. Tạm hoãn nghiệm thu hình ảnh, nút bấm, gameplay và mọi công việc cân bằng, kể cả mô phỏng.
+1. **Trong khi chờ:** duy trì CI; triển khai/cấu hình Worker Google/Discord theo [server/README.md](server/README.md), sau đó nối client bằng nút Đăng nhập góc trên phải và hộp thoại tài khoản. Tạm hoãn nghiệm thu hình ảnh, nút bấm, gameplay và mọi công việc cân bằng, kể cả mô phỏng.
 2. **Khi có Bevy stable chứa bản sửa:** nâng dependency và lockfile, chạy CI rồi kiểm tra lại trên máy tham chiếu. Đối chiếu vị trí nút với vùng bấm, đủ 64 ô, khung bàn, khay, HUD, ghost và VFX. Chỉ đóng R-8 khi hiển thị và điều khiển ổn định.
 3. **Sau khi đóng R-8:** chơi trọn ván bằng chuột, touchpad và cảm ứng; kiểm tra thả sát mép, pause, Alt-Tab, chơi lại. Sau đó mới đánh giá độ khó, điểm, combo, hiệu ứng và âm lượng.
 4. **Trước v1:** thử DPI 100/125/150/200%, cửa sổ nhỏ, 16:9, 16:10, 21:9, fullscreen, 60/144 Hz và xoá nhiều dòng. Thử ZIP trên Windows sạch: không cần Rust, không console hay `bevy_dylib`, đủ dấu tiếng Việt, lưu được từ thư mục chỉ đọc và giữ dữ liệu sau khi mở lại.
