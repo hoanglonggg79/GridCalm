@@ -1,6 +1,6 @@
 # GridCalm — thiết kế Classic
 
-**Checkpoint hiện tại:** đã triển khai Classic Glossy Bevel, HUD dạng thẻ điểm/kỷ lục, nhạc trong ván, Google trong client và backend Google/Discord có liên kết tài khoản. Client Discord/hộp thoại tài khoản chưa triển khai. R-8 còn mở. Các thông số dưới đây mô tả code hiện tại, chưa phải kết quả nghiệm thu.
+**Checkpoint hiện tại:** đã triển khai Classic Glossy Bevel, HUD dạng thẻ điểm/kỷ lục, nhạc trong ván và hộp thoại Google/Discord có liên kết tài khoản. Backend có CI riêng tư, giới hạn lưu lượng và cleanup định kỳ. R-8 còn mở. Các thông số dưới đây mô tả code hiện tại, chưa phải kết quả nghiệm thu.
 
 ## 1. Phạm vi
 
@@ -109,18 +109,19 @@ Ngày 25/12/2026, Windows 10, Intel HD 620 driver 31.0.101.2146, 1280×720, Bevy
 
 ### 3.18 Tài khoản và liên kết Google/Discord
 
-- Client hiện tại dùng `auth.rs`: HTTP nền qua `ureq`, mở trình duyệt mặc định, mã ghép nối sáu chữ số trong 5 phút, polling, phiên GridCalm 30 ngày trong Windows Credential Manager. Đăng nhập tuỳ chọn, không chặn chơi Classic khi ngoại tuyến. Giao diện hiện chỉ có Google; nút giữa menu cũng dùng để huỷ, thử lại hoặc đăng xuất theo trạng thái.
+- Client dùng `auth.rs`: HTTP nền qua `ureq`, mở trình duyệt mặc định, mã ghép nối sáu chữ số trong 5 phút, polling, phiên GridCalm 30 ngày trong Windows Credential Manager. Hộp thoại góc trên phải chọn Google/Discord, hiển thị tên, user ID và provider; liên kết giữ phiên gốc. Đăng nhập tuỳ chọn, không chặn Classic ngoại tuyến.
 - `server/worker.js` là Cloudflare Worker ES module, D1 lưu `users`, `identities`, `login_requests`, `sessions`. Google dùng `openid profile` và PKCE; Discord dùng `identify` và confidential web client. Token nhà cung cấp chỉ dùng để lấy hồ sơ, không lưu D1 hay chuyển về game. D1 giữ hash token phiên GridCalm và poll token.
 - Mỗi người dùng GridCalm có tối đa một định danh mỗi provider; một định danh provider chỉ thuộc một người dùng. Định danh là Google `sub` hoặc Discord `id` dạng chuỗi, không dùng email/tên để ghép.
 - `POST /auth/start` mặc định Google/login để giữ tương thích client cũ. Body mới chọn `provider` và `intent`. `intent=link` lấy người dùng đích từ Bearer session; yêu cầu liên kết lưu cả hash phiên gốc. Callback chỉ xác minh và giữ định danh chờ; `/auth/poll` với đúng phiên gốc còn hiệu lực mới gắn identity trong một D1 transaction, tiêu thụ yêu cầu và trả `linked`, không tạo phiên đăng nhập mới. Huỷ trước bước này không thay đổi identity.
 - `/me` trả thêm `user.providers`. Hai phương thức đã liên kết đăng nhập về cùng `user.id`; liên kết không đổi tên/avatar hồ sơ, lần đăng nhập sau cập nhật từ nhà cung cấp vừa dùng. Xung đột trả 409 `identity_conflict`; chưa hỗ trợ merge hai tài khoản riêng, đổi identity hay unlink.
-- Backend nằm trong `server/` chỉ giữ cục bộ, không được Git theo dõi hay kiểm thử trong CI công khai. Workspace có sẵn backend dùng `server/migrations/0002_discord_linking.sql` cho D1 cũ trước Worker mới; `server/schema.sql` dành cho database mới. Google tiếp tục chạy khi Discord chưa cấu hình; `/me` và logout không phụ thuộc secrets OAuth.
-- Hướng UI đã thống nhất: nút Đăng nhập neo góc trên phải menu → hộp thoại Google/Discord; khi đăng nhập hiển thị hồ sơ, provider đã liên kết và nút liên kết provider còn lại. Chặn input menu dưới modal; đóng khi đang chờ gọi huỷ. Giữ link cộng đồng Discord riêng ở chân trang. Đây là việc client tiếp theo.
+- Backend checkout trong `server/` thuộc repository riêng tư `GridCalm-backend` với CI Worker/SQLite và Wrangler; repo game công khai vẫn bỏ qua thư mục này. Migration 0002 dành cho D1 Google cũ; schema.sql dành cho database mới. Không chạy lại migration khi chỉ nâng Worker lần này.
+- Hộp thoại chặn input menu bên dưới. Đóng khi chờ gọi `/auth/cancel`; nếu mạng lỗi, giữ yêu cầu trong RAM để thử huỷ lại. Huỷ login đến muộn thu hồi phiên vừa nhận; huỷ link giữ phiên cũ. Link đã commit không thể hoàn tác bằng huỷ; client tải lại `/me` cả khi mất phản hồi. Giữ link cộng đồng Discord riêng ở chân trang.
+- Worker giới hạn body 2 KiB, rate limit Cloudflare trước D1; trả 429 + Retry-After. Client backoff khi mất mạng/503/429. Cron mỗi phút dọn tối đa 1000 dòng hết hạn mỗi bảng; start không còn cleanup. `/me` đọc profile/providers trong một query. Rate limit theo location, cần đo tải staging và theo dõi quota D1/Workers để xác định công suất thực tế.
 - Điểm/cài đặt vẫn lưu trên máy, dùng chung giữa tài khoản. Cùng `user.id` là nền tảng cho đồng bộ sau này; backend hiện không nhận hay lưu tiến trình chơi.
 
 ## 4. Lộ trình
 
-1. **Trong khi chờ:** duy trì CI cho ứng dụng; triển khai/cấu hình Worker Google/Discord theo tài liệu cục bộ `server/README.md`, sau đó nối client bằng nút Đăng nhập góc trên phải và hộp thoại tài khoản. Tạm hoãn nghiệm thu hình ảnh, nút bấm, gameplay và mọi công việc cân bằng, kể cả mô phỏng.
+1. **Trong khi chờ:** duy trì CI ứng dụng và CI backend riêng tư; cấu hình Worker theo `server/README.md`, kiểm tra OAuth/liên kết hai chiều trong client, đo tải trên staging và theo dõi quota. Tạm hoãn nghiệm thu hình ảnh, nút bấm, gameplay và mọi công việc cân bằng, kể cả mô phỏng.
 2. **Khi có Bevy stable chứa bản sửa:** nâng dependency và lockfile, chạy CI rồi kiểm tra lại trên máy tham chiếu. Đối chiếu vị trí nút với vùng bấm, đủ 64 ô, khung bàn, khay, HUD, ghost và VFX. Chỉ đóng R-8 khi hiển thị và điều khiển ổn định.
 3. **Sau khi đóng R-8:** chơi trọn ván bằng chuột, touchpad và cảm ứng; kiểm tra thả sát mép, pause, Alt-Tab, chơi lại. Sau đó mới đánh giá độ khó, điểm, combo, hiệu ứng và âm lượng.
 4. **Trước v1:** thử DPI 100/125/150/200%, cửa sổ nhỏ, 16:9, 16:10, 21:9, fullscreen, 60/144 Hz và xoá nhiều dòng. Thử ZIP trên Windows sạch: không cần Rust, không console hay `bevy_dylib`, đủ dấu tiếng Việt, lưu được từ thư mục chỉ đọc và giữ dữ liệu sau khi mở lại.

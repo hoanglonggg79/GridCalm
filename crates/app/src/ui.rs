@@ -10,7 +10,7 @@
 
 use crate::AppState;
 use crate::audio::UiClick;
-use crate::auth::{Auth, View};
+use crate::auth::{Auth, Provider, View};
 use crate::block_art::BlockArt;
 use crate::core_bridge::{ComboUpdated, GameOverEv, RestartIntent, ScoreChanged, SessionRes};
 use crate::i18n::Localization;
@@ -29,8 +29,25 @@ use bevy::window::{MonitorSelection, WindowMode};
 pub const MENU_BTN_SIZE: Vec2 = Vec2::new(440.0, 116.0);
 pub const MENU_CLASSIC_CENTER: Vec2 = Vec2::new(0.0, -210.0);
 pub const MENU_SETTING_CENTER: Vec2 = Vec2::new(0.0, -358.0);
-const ACCOUNT_CENTER: Vec2 = Vec2::new(0., -32.);
-const ACCOUNT_SIZE: Vec2 = Vec2::new(420., 84.);
+const ACCOUNT_SIZE: Vec2 = Vec2::new(340., 74.);
+const PROVIDER_SIZE: Vec2 = Vec2::new(520., 76.);
+const GOOGLE_CENTER: Vec2 = Vec2::new(0., 72.);
+const DISCORD_CENTER: Vec2 = Vec2::new(0., -26.);
+const AUTH_ACTION: Vec2 = Vec2::new(0., -130.);
+const AUTH_CLOSE: Vec2 = Vec2::new(0., -246.);
+
+fn account_center(projection: &Projection) -> Vec2 {
+    match projection {
+        Projection::Orthographic(cam) => {
+            cam.area.max - Vec2::new(ACCOUNT_SIZE.x * 0.5 + 32., ACCOUNT_SIZE.y * 0.5 + 32.)
+        }
+        _ => Vec2::new(330., 600.),
+    }
+}
+#[derive(Component)]
+struct AccountAnchor;
+#[derive(Component)]
+struct AccountOverlay;
 
 /// Nút nhỏ `Exit` ở góc dưới-phải của cụm menu căn giữa.
 pub const MENU_EXIT_SIZE: Vec2 = Vec2::new(190.0, 62.0);
@@ -99,7 +116,6 @@ pub struct MenuLogoLetter {
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum MenuButtonKind {
-    Account,
     Classic,
     Setting,
     Exit,
@@ -108,7 +124,11 @@ pub enum MenuButtonKind {
 #[derive(Component)]
 enum AccountText {
     Status,
+    Profile,
     Button,
+    Google,
+    Discord,
+    Action,
 }
 
 #[derive(Component)]
@@ -771,42 +791,27 @@ pub fn spawn_hud(
             Transform::from_xyz(0.0, 214.0, 2.0),
         ));
 
-        parent.spawn((
-            AccountText::Status,
-            Text2d::new(""),
-            TextFont {
-                font: bold.clone().into(),
-                font_size: FontSize::Px(34.),
-                ..default()
-            },
-            TextLayout::justify(Justify::Center),
-            TextColor(Color::WHITE),
-            Transform::from_xyz(0., 90., 2.),
-        ));
         parent
             .spawn((
-                MenuButtonVisual {
-                    kind: MenuButtonKind::Account,
-                    base_y: ACCOUNT_CENTER.y,
-                },
+                AccountAnchor,
                 Sprite {
                     image: menu_art.btn_exit.clone(),
                     custom_size: Some(ACCOUNT_SIZE),
                     ..default()
                 },
-                Transform::from_translation(ACCOUNT_CENTER.extend(2.)),
+                Transform::from_xyz(330., 600., 2.),
             ))
             .with_child((
                 AccountText::Button,
-                Text2d::new(""),
+                Text2d::new(loc.t("auth.login")),
                 TextFont {
                     font: bold.clone().into(),
-                    font_size: FontSize::Px(30.),
+                    font_size: FontSize::Px(28.),
                     ..default()
                 },
                 TextLayout::justify(Justify::Center),
                 TextColor(Color::WHITE),
-                Transform::from_xyz(0., 3., 0.2),
+                Transform::from_xyz(0., 2., 0.2),
             ));
 
         // --- Nửa dưới: Cụm 2 nút chức năng chính (`Classic`, `Setting`) ---
@@ -867,6 +872,92 @@ pub fn spawn_hud(
                 ));
             });
     });
+
+    commands
+        .spawn((
+            AccountOverlay,
+            OverlayPanel,
+            Sprite::from_color(
+                Color::srgba(0.03, 0.06, 0.14, 0.88),
+                Vec2::new(theme::CANVAS_MIN_WIDTH, theme::CANVAS_MIN_HEIGHT),
+            ),
+            Transform::from_xyz(0., 0., 13.),
+            Visibility::Hidden,
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                Sprite {
+                    image: block_art.card.clone(),
+                    custom_size: Some(Vec2::new(880., 800.)),
+                    ..default()
+                },
+                Transform::from_xyz(0., 0., 0.1),
+            ));
+            for (kind, y, size) in [
+                (AccountText::Profile, 290., 28.),
+                (AccountText::Status, 178., 25.),
+            ] {
+                parent.spawn((
+                    kind,
+                    Text2d::new(""),
+                    TextFont {
+                        font: bold.clone().into(),
+                        font_size: FontSize::Px(size),
+                        ..default()
+                    },
+                    TextLayout::justify(Justify::Center),
+                    TextColor(Color::WHITE),
+                    Transform::from_xyz(0., y, 0.3),
+                ));
+            }
+            for (kind, center) in [
+                (AccountText::Google, GOOGLE_CENTER),
+                (AccountText::Discord, DISCORD_CENTER),
+                (AccountText::Action, AUTH_ACTION),
+            ] {
+                parent
+                    .spawn((
+                        Sprite {
+                            image: menu_art.btn_exit.clone(),
+                            custom_size: Some(PROVIDER_SIZE),
+                            ..default()
+                        },
+                        Transform::from_translation(center.extend(0.2)),
+                    ))
+                    .with_child((
+                        kind,
+                        Text2d::new(""),
+                        TextFont {
+                            font: bold.clone().into(),
+                            font_size: FontSize::Px(28.),
+                            ..default()
+                        },
+                        TextLayout::justify(Justify::Center),
+                        TextColor(Color::WHITE),
+                        Transform::from_xyz(0., 2., 0.1),
+                    ));
+            }
+            parent
+                .spawn((
+                    Sprite {
+                        image: menu_art.btn_exit.clone(),
+                        custom_size: Some(PROVIDER_SIZE),
+                        ..default()
+                    },
+                    Transform::from_translation(AUTH_CLOSE.extend(0.2)),
+                ))
+                .with_child((
+                    Text2d::new(loc.t("settings.close")),
+                    TextFont {
+                        font: bold.clone().into(),
+                        font_size: FontSize::Px(28.),
+                        ..default()
+                    },
+                    TextLayout::justify(Justify::Center),
+                    TextColor(Color::WHITE),
+                    Transform::from_xyz(0., 2., 0.1),
+                ));
+        });
 
     // === Modal Cài đặt (mở khi bấm nút `Setting`) ===
     let mut settings_root = commands.spawn((
@@ -1060,6 +1151,7 @@ pub fn spawn_hud(
 fn animate_menu(
     time: Res<Time>,
     settings_open: Res<SettingsOpen>,
+    auth: Res<Auth>,
     mut grad: ResMut<MenuGradientRes>,
     mut images: ResMut<Assets<Image>>,
     camera: Option<Single<(&Camera, &GlobalTransform)>>,
@@ -1087,7 +1179,7 @@ fn animate_menu(
         tf.rotation = Quat::from_rotation_z(letter.base_rot + dr);
     }
 
-    let cursor = if settings_open.0 {
+    let cursor = if settings_open.0 || auth.open {
         None
     } else {
         crate::input::cursor_world(camera, window)
@@ -1111,7 +1203,6 @@ fn animate_menu(
 #[inline]
 fn menu_button_rect(kind: MenuButtonKind) -> (Vec2, Vec2) {
     match kind {
-        MenuButtonKind::Account => (ACCOUNT_CENTER, ACCOUNT_SIZE),
         MenuButtonKind::Classic => (MENU_CLASSIC_CENTER, MENU_BTN_SIZE),
         MenuButtonKind::Setting => (MENU_SETTING_CENTER, MENU_BTN_SIZE),
         MenuButtonKind::Exit => (MENU_EXIT_CENTER, MENU_EXIT_SIZE),
@@ -1121,35 +1212,106 @@ fn menu_button_rect(kind: MenuButtonKind) -> (Vec2, Vec2) {
 fn sync_account(
     auth: Res<Auth>,
     loc: Res<Localization>,
-    mut labels: Query<(&AccountText, &mut Text2d)>,
+    camera: Single<&Projection, With<Camera2d>>,
+    mut anchors: Query<&mut Transform, With<AccountAnchor>>,
+    mut overlays: Query<&mut Visibility, With<AccountOverlay>>,
+    mut labels: Query<(&AccountText, &mut Text2d, &mut TextColor)>,
 ) {
-    if !auth.is_changed() {
-        return;
+    for mut tf in &mut anchors {
+        tf.translation = account_center(&camera).extend(2.);
     }
-    let (status, action) = match &auth.view {
-        View::Guest => (String::new(), "auth.login"),
-        View::Busy | View::Cancelling => (String::new(), "auth.busy"),
-        View::Pairing(code) => (loc.t_fmt("auth.code", &[("code", code)]), "auth.cancel"),
-        View::SignedIn { name, saved } => {
-            let mut chars = name.split_whitespace().collect::<Vec<_>>().join(" ");
-            if let Some((idx, _)) = chars.char_indices().nth(18) {
-                chars.truncate(idx);
-                chars.push('…');
-            }
-            let mut greeting = loc.t_fmt("auth.welcome", &[("name", &chars)]);
-            if !saved {
-                greeting.push_str(&loc.t("auth.temporary"));
-            }
-            (greeting, "auth.logout")
-        }
-        View::Failed(key) => (loc.t(key), "auth.login"),
-        View::Offline => (loc.t("auth.offline"), "auth.retry"),
-        View::LogoutFailed => (loc.t("auth.logout_failed"), "auth.logout"),
+    for mut vis in &mut overlays {
+        *vis = if auth.open {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    let status = match &auth.view {
+        View::Busy | View::Cancelling => loc.t("auth.busy"),
+        View::Pairing(code) => loc.t_fmt("auth.code", &[("code", code)]),
+        View::Failed(key) => loc.t(key),
+        View::Offline => loc.t("auth.offline"),
+        View::LogoutFailed => loc.t("auth.logout_failed"),
+        View::CancelFailed => loc.t("auth.cancel_failed"),
+        _ => loc.t("auth.optional"),
     };
-    for (kind, mut text) in &mut labels {
+    let profile = auth.user.as_ref().map_or_else(
+        || loc.t("auth.title"),
+        |u| {
+            let name: String = u
+                .display_name
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(28)
+                .collect();
+            let mut text = loc.t_fmt("auth.profile", &[("name", &name), ("id", &u.id)]);
+            if !auth.saved {
+                text.push_str(&loc.t("auth.temporary"));
+            }
+            text
+        },
+    );
+    for (kind, mut text, mut color) in &mut labels {
+        let mut disabled = false;
         text.0 = match kind {
             AccountText::Status => status.clone(),
-            AccountText::Button => loc.t(action),
+            AccountText::Profile => profile.clone(),
+            AccountText::Button => loc.t(if auth.user.is_some() {
+                "auth.account"
+            } else {
+                "auth.login"
+            }),
+            AccountText::Google | AccountText::Discord => {
+                let (provider, name) = if matches!(kind, AccountText::Google) {
+                    (Provider::Google, "Google")
+                } else {
+                    (Provider::Discord, "Discord")
+                };
+                let linked = auth
+                    .user
+                    .as_ref()
+                    .is_some_and(|u| u.providers.iter().any(|p| p == provider.name()));
+                disabled = linked
+                    || auth.waiting()
+                    || matches!(
+                        auth.view,
+                        View::Offline | View::LogoutFailed | View::CancelFailed
+                    );
+                loc.t_fmt(
+                    if linked {
+                        "auth.provider_linked"
+                    } else if auth.user.is_some() {
+                        "auth.provider_link"
+                    } else {
+                        "auth.provider_login"
+                    },
+                    &[("provider", name)],
+                )
+            }
+            AccountText::Action => {
+                let key = match auth.view {
+                    View::Pairing(_) | View::CancelFailed => "auth.cancel",
+                    View::Offline => "auth.retry",
+                    View::Busy | View::Cancelling => {
+                        disabled = true;
+                        "auth.busy"
+                    }
+                    _ if auth.user.is_some() => "auth.logout",
+                    _ => {
+                        disabled = true;
+                        "auth.choose"
+                    }
+                };
+                loc.t(key)
+            }
+        };
+        color.0 = if disabled {
+            Color::srgb(0.52, 0.59, 0.69)
+        } else {
+            Color::WHITE
         };
     }
 }
@@ -1282,6 +1444,7 @@ fn handle_menu_input(
     keys: Res<ButtonInput<KeyCode>>,
     pointer: Pointer,
     links: Query<(&crate::menu_decor::Link, &Transform)>,
+    camera_projection: Single<&Projection, With<Camera2d>>,
     mut click_w: MessageWriter<UiClick>,
     mut exit_w: MessageWriter<AppExit>,
     mut settings_open: ResMut<SettingsOpen>,
@@ -1290,6 +1453,26 @@ fn handle_menu_input(
     mut restart: MessageWriter<RestartIntent>,
 ) {
     let press = pointer.press(&window);
+    if auth.open {
+        if keys.just_pressed(KeyCode::Escape)
+            || press.is_some_and(|p| hit_rect(p, AUTH_CLOSE, PROVIDER_SIZE))
+        {
+            click_w.write(UiClick);
+            auth.close();
+        } else if let Some(pos) = press {
+            if hit_rect(pos, GOOGLE_CENTER, PROVIDER_SIZE) {
+                click_w.write(UiClick);
+                auth.choose(Provider::Google);
+            } else if hit_rect(pos, DISCORD_CENTER, PROVIDER_SIZE) {
+                click_w.write(UiClick);
+                auth.choose(Provider::Discord);
+            } else if hit_rect(pos, AUTH_ACTION, PROVIDER_SIZE) {
+                click_w.write(UiClick);
+                auth.activate();
+            }
+        }
+        return;
+    }
     if settings_open.0 {
         if keys.just_pressed(KeyCode::Escape) {
             click_w.write(UiClick);
@@ -1331,9 +1514,9 @@ fn handle_menu_input(
         return;
     }
     if let Some(pos) = press {
-        if hit_rect(pos, ACCOUNT_CENTER, ACCOUNT_SIZE) {
+        if hit_rect(pos, account_center(&camera_projection), ACCOUNT_SIZE) {
             click_w.write(UiClick);
-            auth.activate();
+            auth.open = true;
         } else if hit_rect(pos, MENU_CLASSIC_CENTER, MENU_BTN_SIZE) {
             restart.write(RestartIntent);
         } else if hit_rect(pos, MENU_SETTING_CENTER, MENU_BTN_SIZE) {

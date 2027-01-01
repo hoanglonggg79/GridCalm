@@ -1,3 +1,10 @@
+## Account dialog and Worker capacity hardening
+
+- Added a top-right Google/Discord account dialog with profile IDs, linked providers and authenticated linking.
+- Cancel pairing on the server, retain failed cancellations for retry, preserve sessions during linking and handle throttling/backoff.
+- Added private backend CI, bounded request bodies, native Cloudflare rate limit configuration, scheduled bounded cleanup and one-query profiles.
+- Added regression coverage for modal input, linking, cancellation, traffic admission and cleanup.
+
 0.1.0
 - Kept server files local via /server/* in .gitignore and removed backend tests from public CI; Rust checks and portable builds remain in CI.
 - Added Worker support for Discord OAuth and authenticated Google/Discord account linking, with a migration that preserves existing Google accounts and sessions.

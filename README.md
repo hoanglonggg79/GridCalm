@@ -33,9 +33,9 @@ Khi hết ván, game hiện điểm, kỷ lục đầu ván và kỷ lục mới
 
 Góc dưới bên trái menu có phiên bản, số build và hai biểu tượng mở YouTube hoặc Discord trong trình duyệt. Xem [lịch sử thay đổi](changelogs.md).
 
-## Đăng nhập Google (tuỳ chọn)
+## Tài khoản Google/Discord (tuỳ chọn)
 
-Chọn **Đăng nhập với Google** ở menu chính. Nhập mã 6 chữ số hiện trong game vào trình duyệt mặc định (dùng `Alt+Tab` để xem lại mã), chọn tài khoản rồi quay lại game. Mã có hiệu lực 5 phút. Khi menu hiện tên của bạn, chọn **Đăng xuất** để kết thúc phiên.
+Chọn **Đăng nhập** ở góc trên phải menu rồi chọn Google hoặc Discord. Nhập mã 6 chữ số hiện trong game vào trình duyệt mặc định (dùng `Alt+Tab` để xem lại mã), chọn tài khoản rồi quay lại game. Mã có hiệu lực 5 phút. Đóng hộp thoại hoặc chọn **Huỷ yêu cầu** để huỷ; nếu mạng lỗi, mở lại hộp thoại và thử huỷ lần nữa. Chọn **Đăng xuất** để kết thúc phiên.
 
 Windows Credential Manager lưu phiên GridCalm tối đa 30 ngày. Game tự kiểm tra phiên khi khởi động. Bạn có thể vào Classic ngay cả khi ngoại tuyến; kỷ lục và cài đặt vẫn lưu trên máy, dùng chung giữa các tài khoản.
 
@@ -43,9 +43,9 @@ Windows Credential Manager lưu phiên GridCalm tối đa 30 ngày. Game tự ki
 
 Mã Worker đã hỗ trợ Google, Discord và liên kết hai phương thức vào cùng một `user_id` GridCalm. Liên kết cần phiên GridCalm đang đăng nhập và xác minh nhà cung cấp mới; không tự ghép theo tên/email, không tự gộp hai tài khoản đã tạo riêng. Sau khi liên kết, đăng nhập bằng Google hoặc Discord đều trở về cùng tài khoản.
 
-**Client hiện vẫn chỉ có nút Google ở giữa menu.** Nút Đăng nhập góc trên phải, hộp thoại Google/Discord và thao tác liên kết là bước client tiếp theo, chưa có trong bản này. Chưa có đồng bộ điểm/cài đặt lên server. Việc bổ sung backend không đồng nghĩa Worker đang chạy đã được triển khai phiên bản mới.
+Hộp thoại tài khoản hiển thị tên, ID GridCalm và các phương thức đã liên kết. Chọn **Liên kết** với phương thức còn thiếu để thêm cách đăng nhập. Muốn giữ tài khoản Google cũ, hãy đăng nhập Google trước rồi liên kết Discord. Chưa có đồng bộ điểm/cài đặt lên server. Push Git không tự triển khai Worker production.
 
-Thư mục `server/` chỉ giữ cục bộ và được bỏ qua bởi Git; source Worker, schema, migration, test và hướng dẫn triển khai không nằm trong checkout mới. Với workspace có sẵn backend, xem `server/README.md`. Database Google hiện có cần chạy migration một lần trước khi thay Worker; tài khoản và phiên cũ được giữ nguyên. CI công khai kiểm tra ứng dụng Rust, không chạy test backend cục bộ này.
+Backend được quản lý trong repository riêng tư [GridCalm-backend](https://github.com/hoanglonggg79/GridCalm-backend), với CI Worker/SQLite và Wrangler riêng. Checkout backend ở `server/` vẫn được repo game bỏ qua. Xem `server/README.md` để cấu hình rate limit, cron cleanup và triển khai. Nâng cấp giới hạn lưu lượng lần này không cần chạy lại schema hay migration.
 
 ## Phát triển
 

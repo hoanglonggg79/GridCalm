@@ -254,6 +254,16 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert!(game_music(&mut app).is_empty());
+        // Account modal consumes menu shortcuts; Escape closes it before playing.
+        app.world_mut().resource_mut::<auth::Auth>().open = true;
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(
+            *app.world().resource::<State<AppState>>().get(),
+            AppState::Menu
+        );
+        assert!(game_music(&mut app).is_empty());
+        press(&mut app, KeyCode::Escape);
+        assert!(!app.world().resource::<auth::Auth>().open);
         press(&mut app, KeyCode::Enter);
         let playing = game_music(&mut app);
         assert_eq!(playing.len(), 1);

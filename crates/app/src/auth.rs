@@ -1,4 +1,4 @@
-//! Chỉ luồng nền giữ token, gọi Worker và truy cập Windows Credential Manager.
+//! OAuth runs on one background thread; session tokens never enter Bevy resources.
 use bevy::prelude::*;
 use serde::Deserialize;
 use std::sync::{Mutex, mpsc};
@@ -6,8 +6,131 @@ use std::time::{Duration, Instant};
 
 const API: &str = "https://gridcalm.hoanglonggg79.workers.dev";
 
-pub struct AuthPlugin;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+    Google,
+    Discord,
+}
+impl Provider {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Discord => "discord",
+        }
+    }
+}
 
+#[derive(Default, Debug)]
+pub enum View {
+    #[default]
+    Guest,
+    Busy,
+    Cancelling,
+    Pairing(String),
+    SignedIn,
+    Offline,
+    LogoutFailed,
+    CancelFailed,
+    Failed(&'static str),
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub providers: Vec<String>,
+}
+
+enum Action {
+    Login(Provider),
+    Link(Provider),
+    Cancel,
+    Check,
+    Logout,
+}
+#[derive(Debug)]
+enum Update {
+    Pairing(String),
+    Settled {
+        view: View,
+        user: Option<User>,
+        saved: bool,
+        cancelled: bool,
+    },
+}
+
+#[derive(Resource, Default)]
+pub struct Auth {
+    pub view: View,
+    pub user: Option<User>,
+    pub saved: bool,
+    pub open: bool,
+    commands: Option<mpsc::Sender<Action>>,
+    events: Option<Mutex<mpsc::Receiver<Update>>>,
+}
+impl Auth {
+    pub fn waiting(&self) -> bool {
+        matches!(self.view, View::Busy | View::Pairing(_) | View::Cancelling)
+    }
+    pub fn choose(&mut self, provider: Provider) {
+        if self.waiting()
+            || matches!(
+                self.view,
+                View::Offline | View::LogoutFailed | View::CancelFailed
+            )
+        {
+            return;
+        }
+        if self
+            .user
+            .as_ref()
+            .is_some_and(|u| u.providers.iter().any(|p| p == provider.name()))
+        {
+            return;
+        }
+        self.send(if self.user.is_some() {
+            Action::Link(provider)
+        } else {
+            Action::Login(provider)
+        });
+    }
+    pub fn activate(&mut self) {
+        match self.view {
+            View::Pairing(_) | View::CancelFailed => self.cancel(),
+            View::Offline => self.send(Action::Check),
+            View::LogoutFailed => self.send(Action::Logout),
+            View::Busy | View::Cancelling => {}
+            _ if self.user.is_some() => self.send(Action::Logout),
+            _ => {}
+        }
+    }
+    pub fn close(&mut self) {
+        self.open = false;
+        if self.waiting() && !matches!(self.view, View::Cancelling) {
+            self.cancel();
+        }
+    }
+    fn cancel(&mut self) {
+        self.send(Action::Cancel);
+        if matches!(self.view, View::Busy) {
+            self.view = View::Cancelling;
+        }
+    }
+    fn send(&mut self, action: Action) {
+        self.view = if self
+            .commands
+            .as_ref()
+            .is_some_and(|tx| tx.send(action).is_ok())
+        {
+            View::Busy
+        } else {
+            View::Failed("auth.failed")
+        };
+    }
+}
+
+pub struct AuthPlugin;
 impl Plugin for AuthPlugin {
     fn build(&self, app: &mut App) {
         let (commands, inbox) = mpsc::channel();
@@ -17,82 +140,33 @@ impl Plugin for AuthPlugin {
             view: View::Busy,
             commands: Some(commands),
             events: Some(Mutex::new(events)),
+            ..default()
         })
         .add_systems(PreUpdate, receive);
     }
 }
-
-#[derive(Default)]
-pub enum View {
-    #[default]
-    Guest,
-    Busy,
-    Cancelling,
-    Pairing(String),
-    SignedIn {
-        name: String,
-        saved: bool,
-    },
-    Offline,
-    LogoutFailed,
-    Failed(&'static str),
-}
-
-enum Action {
-    Login,
-    Cancel,
-    Check,
-    Logout,
-}
-
-#[derive(Resource, Default)]
-pub struct Auth {
-    pub view: View,
-    commands: Option<mpsc::Sender<Action>>,
-    events: Option<Mutex<mpsc::Receiver<View>>>,
-}
-
-impl Auth {
-    pub fn activate(&mut self) {
-        let action = match self.view {
-            View::Guest | View::Failed(_) => Action::Login,
-            View::Pairing(_) => Action::Cancel,
-            View::SignedIn { .. } | View::LogoutFailed => Action::Logout,
-            View::Offline => Action::Check,
-            View::Busy | View::Cancelling => return,
-        };
-        self.view = if self
-            .commands
-            .as_ref()
-            .is_some_and(|tx| tx.send(action).is_ok())
-        {
-            if matches!(self.view, View::Pairing(_)) {
-                View::Cancelling
-            } else {
-                View::Busy
-            }
-        } else {
-            View::Failed("auth.failed")
-        };
-    }
-}
-
 fn receive(mut auth: ResMut<Auth>) {
     let Some(events) = &auth.events else { return };
     let next = events.lock().unwrap().try_recv();
     match next {
-        // Kết quả /me hoặc /poll có thể đến trước khi worker xử lý lệnh huỷ.
-        Ok(view) if matches!(auth.view, View::Cancelling) => {
-            if matches!(view, View::Guest | View::LogoutFailed) {
-                auth.view = view;
-            }
+        Ok(Update::Pairing(code)) if !matches!(auth.view, View::Cancelling) => {
+            auth.view = View::Pairing(code)
         }
-        Ok(view) => auth.view = view,
+        Ok(Update::Settled {
+            view,
+            user,
+            saved,
+            cancelled,
+        }) if cancelled || !matches!(auth.view, View::Cancelling) => {
+            auth.view = view;
+            auth.user = user;
+            auth.saved = saved;
+        }
         Err(mpsc::TryRecvError::Disconnected) => {
             auth.events = None;
             auth.view = View::Failed("auth.failed");
         }
-        Err(mpsc::TryRecvError::Empty) => {}
+        _ => {}
     }
 }
 
@@ -140,66 +214,143 @@ struct Login {
     interval: u64,
     expires_in: u64,
 }
-
-#[derive(Deserialize)]
-struct Session {
-    access_token: String,
-}
 #[derive(Deserialize)]
 struct Profile {
     user: User,
 }
 #[derive(Deserialize)]
-struct User {
-    display_name: String,
+#[serde(tag = "status")]
+enum PairResult {
+    #[serde(rename = "authenticated")]
+    Authenticated { access_token: String },
+    #[serde(rename = "linked")]
+    Linked,
+}
+struct Pending {
+    poll_token: String,
+    linking: bool,
+}
+enum PairError {
+    Cancelled,
+    Failed(&'static str),
 }
 
-fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<View>) {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(12)))
         .max_redirects(0)
         .http_status_as_error(false)
         .build()
-        .into();
-    let mut token = None;
-    let mut saved = false;
+        .into()
+}
+fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<Update>) {
+    let agent = agent();
+    let mut token = store::load().unwrap_or_default();
+    let mut saved = token.is_some();
+    let mut user = None;
+    let mut pending = None;
+    let mut recent_login = false;
     let mut action = Action::Check;
     loop {
+        let mut cancelled = false;
         let view = match action {
-            Action::Check => {
-                if token.is_none() {
-                    token = store::load().unwrap_or_default();
-                    saved = token.is_some();
+            Action::Check => profile(&agent, &mut token, &mut user, saved),
+            Action::Logout => end_session(&agent, &mut token, &mut user, saved),
+            Action::Cancel => {
+                cancelled = true;
+                if !cancel_pending(&agent, &mut pending, token.as_deref()) {
+                    View::CancelFailed
+                } else if recent_login {
+                    recent_login = false;
+                    end_session(&agent, &mut token, &mut user, saved)
+                } else {
+                    idle(&user)
                 }
-                profile(&agent, &mut token, saved)
             }
-            Action::Login => match login(&agent, &inbox, &updates, |url| open::that(url)) {
-                Ok(session) => {
-                    if !matches!(inbox.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                        token = Some(session.access_token);
-                        saved = false;
-                        action = Action::Cancel;
-                        continue;
+            Action::Login(provider) | Action::Link(provider) => {
+                let linking = matches!(action, Action::Link(_));
+                recent_login = false;
+                if pending.is_some() {
+                    View::CancelFailed
+                } else if linking && token.is_none() {
+                    View::Failed("auth.expired")
+                } else {
+                    let result = pairing(
+                        &agent,
+                        &inbox,
+                        &updates,
+                        provider,
+                        if linking { token.as_deref() } else { None },
+                        &mut pending,
+                        |url| open::that(url),
+                    );
+                    match result {
+                        Ok(PairResult::Authenticated { access_token }) if !linking => {
+                            saved = store::save(&access_token);
+                            token = Some(access_token);
+                            recent_login = true;
+                            profile(&agent, &mut token, &mut user, saved)
+                        }
+                        Ok(PairResult::Linked) if linking => {
+                            profile(&agent, &mut token, &mut user, saved)
+                        }
+                        Ok(_) => View::Failed("auth.failed"),
+                        Err(PairError::Cancelled) => {
+                            cancelled = true;
+                            if cancel_pending(&agent, &mut pending, token.as_deref()) {
+                                idle(&user)
+                            } else {
+                                View::CancelFailed
+                            }
+                        }
+                        Err(PairError::Failed(key)) => {
+                            // Link may have committed before a response was lost. Refresh providers.
+                            if linking {
+                                let _ = profile(&agent, &mut token, &mut user, saved);
+                            }
+                            if cancel_pending(&agent, &mut pending, token.as_deref()) {
+                                View::Failed(key)
+                            } else {
+                                View::CancelFailed
+                            }
+                        }
                     }
-                    saved = store::save(&session.access_token);
-                    token = Some(session.access_token);
-                    profile(&agent, &mut token, saved)
                 }
-                Err(view) => view,
-            },
-            // Nếu người chơi huỷ trong lúc đọc /me, thu hồi luôn phiên vừa nhận.
-            Action::Logout | Action::Cancel => end_session(&agent, &mut token, saved),
+            }
         };
-        if updates.send(view).is_err() {
+        if updates
+            .send(Update::Settled {
+                view,
+                user: user.clone(),
+                saved,
+                cancelled,
+            })
+            .is_err()
+        {
             break;
         }
-        let Ok(next) = inbox.recv() else { break };
+        let Ok(next) = inbox.recv() else {
+            let _ = cancel_pending(&agent, &mut pending, token.as_deref());
+            break;
+        };
         action = next;
     }
 }
-
-fn profile(agent: &ureq::Agent, token: &mut Option<String>, saved: bool) -> View {
+fn idle(user: &Option<User>) -> View {
+    if user.is_some() {
+        View::SignedIn
+    } else {
+        View::Guest
+    }
+}
+fn profile(
+    agent: &ureq::Agent,
+    token: &mut Option<String>,
+    user: &mut Option<User>,
+    saved: bool,
+) -> View {
     let Some(value) = token.as_deref() else {
+        *user = None;
         return View::Guest;
     };
     let Ok(mut response) = agent
@@ -211,10 +362,10 @@ fn profile(agent: &ureq::Agent, token: &mut Option<String>, saved: bool) -> View
     };
     match response.status().as_u16() {
         200 => match response.body_mut().read_json::<Profile>() {
-            Ok(profile) => View::SignedIn {
-                name: profile.user.display_name,
-                saved,
-            },
+            Ok(profile) => {
+                *user = Some(profile.user);
+                View::SignedIn
+            }
             Err(_) => View::Offline,
         },
         401 => {
@@ -222,23 +373,27 @@ fn profile(agent: &ureq::Agent, token: &mut Option<String>, saved: bool) -> View
                 store::clear();
             }
             *token = None;
+            *user = None;
             View::Guest
         }
         _ => View::Offline,
     }
 }
-
-fn end_session(agent: &ureq::Agent, token: &mut Option<String>, saved: bool) -> View {
-    let Some(value) = token.as_deref() else {
-        return View::Guest;
-    };
-    if !logout(agent, value) || (saved && !store::clear()) {
-        return View::LogoutFailed;
+fn end_session(
+    agent: &ureq::Agent,
+    token: &mut Option<String>,
+    user: &mut Option<User>,
+    saved: bool,
+) -> View {
+    if let Some(value) = token.as_deref() {
+        if !logout(agent, value) || (saved && !store::clear()) {
+            return View::LogoutFailed;
+        }
     }
     *token = None;
+    *user = None;
     View::Guest
 }
-
 fn logout(agent: &ureq::Agent, token: &str) -> bool {
     agent
         .post(format!("{API}/auth/logout"))
@@ -246,102 +401,168 @@ fn logout(agent: &ureq::Agent, token: &str) -> bool {
         .send_empty()
         .is_ok_and(|r| matches!(r.status().as_u16(), 200 | 401))
 }
-
-fn login(
+fn cancel_pending(agent: &ureq::Agent, pending: &mut Option<Pending>, token: Option<&str>) -> bool {
+    let Some(flow) = pending.as_ref() else {
+        return true;
+    };
+    let mut request = agent.post(format!("{API}/auth/cancel"));
+    if flow.linking {
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+    }
+    let ok = request
+        .send_json(serde_json::json!({"poll_token": flow.poll_token}))
+        .is_ok_and(|r| matches!(r.status().as_u16(), 200 | 401 | 410));
+    if ok {
+        *pending = None;
+    }
+    ok
+}
+fn pairing(
     agent: &ureq::Agent,
     inbox: &mpsc::Receiver<Action>,
-    updates: &mpsc::Sender<View>,
+    updates: &mpsc::Sender<Update>,
+    provider: Provider,
+    token: Option<&str>,
+    pending: &mut Option<Pending>,
     launch: impl FnOnce(&str) -> std::io::Result<()>,
-) -> Result<Session, View> {
-    let failed = || View::Failed("auth.failed");
-    let mut response = agent
-        .post(format!("{API}/auth/start"))
-        .send_empty()
-        .map_err(|_| failed())?;
+) -> Result<PairResult, PairError> {
+    let failed = || PairError::Failed("auth.failed");
+    let linking = token.is_some();
+    let mut request = agent.post(format!("{API}/auth/start"));
+    if let Some(token) = token {
+        request = request.header("Authorization", format!("Bearer {token}"));
+    }
+    let mut response = request.send_json(serde_json::json!({"provider": provider.name(), "intent": if linking { "link" } else { "login" }})).map_err(|_| failed())?;
     if response.status() != 201 {
-        return Err(failed());
+        return Err(PairError::Failed(status_key(response.status().as_u16())));
     }
     let login: Login = response.body_mut().read_json().map_err(|_| failed())?;
+    *pending = Some(Pending {
+        poll_token: login.poll_token.clone(),
+        linking,
+    });
+    let prefix = format!("{API}/auth/{}?id=", provider.name());
     if !login
         .login_url
-        .starts_with(&format!("{API}/auth/google?id="))
+        .strip_prefix(&prefix)
+        .is_some_and(valid_token)
         || login.pairing_code.len() != 6
         || !login.pairing_code.bytes().all(|b| b.is_ascii_digit())
+        || !valid_token(&login.poll_token)
     {
         return Err(failed());
     }
     let end = Instant::now() + Duration::from_secs(login.expires_in.min(300));
-    let interval = Duration::from_secs(login.interval.clamp(1, 30));
+    let mut interval = Duration::from_secs(login.interval.clamp(3, 30));
+    if !matches!(inbox.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+        return Err(PairError::Cancelled);
+    }
     updates
-        .send(View::Pairing(login.pairing_code))
-        .map_err(|_| View::Guest)?;
-    launch(&login.login_url).map_err(|_| View::Failed("auth.browser"))?;
-    let body = serde_json::json!({"poll_token": login.poll_token});
+        .send(Update::Pairing(login.pairing_code))
+        .map_err(|_| PairError::Cancelled)?;
+    launch(&login.login_url).map_err(|_| PairError::Failed("auth.browser"))?;
     loop {
         let wait = interval.min(end.saturating_duration_since(Instant::now()));
         if !matches!(
             inbox.recv_timeout(wait),
             Err(mpsc::RecvTimeoutError::Timeout)
         ) {
-            return Err(View::Guest);
+            return Err(PairError::Cancelled);
         }
         if Instant::now() >= end {
-            return Err(View::Failed("auth.expired"));
+            return Err(PairError::Failed("auth.expired"));
         }
-        let mut response = agent
-            .post(format!("{API}/auth/poll"))
-            .send_json(&body)
-            .map_err(|_| failed())?;
+        let mut request = agent.post(format!("{API}/auth/poll"));
+        if let Some(token) = token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        let response = request.send_json(serde_json::json!({"poll_token": login.poll_token}));
+        let mut response = match response {
+            Ok(response) => response,
+            Err(_) => {
+                interval = (interval * 2).min(Duration::from_secs(30));
+                continue;
+            }
+        };
         match response.status().as_u16() {
-            202 => continue,
-            403 => return Err(View::Failed("auth.denied")),
-            410 => return Err(View::Failed("auth.expired")),
-            200 => return response.body_mut().read_json().map_err(|_| failed()),
-            _ => return Err(failed()),
+            202 => interval = Duration::from_secs(login.interval.clamp(3, 30)),
+            429 | 503 => {
+                let retry = response
+                    .headers()
+                    .get("Retry-After")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(30);
+                interval = Duration::from_secs(retry.clamp(3, 60));
+            }
+            200 => {
+                let result = response.body_mut().read_json().map_err(|_| failed())?;
+                *pending = None;
+                return Ok(result);
+            }
+            status => return Err(PairError::Failed(status_key(status))),
         }
+    }
+}
+fn valid_token(value: &str) -> bool {
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+fn status_key(status: u16) -> &'static str {
+    match status {
+        401 | 410 => "auth.expired",
+        403 => "auth.denied",
+        409 => "auth.conflict",
+        429 => "auth.rate_limited",
+        503 => "auth.unavailable",
+        _ => "auth.failed",
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use ureq::{
         Body, SendBody,
         http::{Request, Response},
         middleware::MiddlewareNext,
     };
-
-    fn mock_worker(
-        req: Request<SendBody>,
-        _: MiddlewareNext,
-    ) -> Result<Response<Body>, ureq::Error> {
-        let (status, body) = match (req.method().as_str(), req.uri().path()) {
-            ("POST", "/auth/start") => (
-                201,
-                serde_json::json!({
-                    "login_url": format!("{API}/auth/google?id=test"), "pairing_code": "001234",
-                    "poll_token": "poll", "expires_in": 300, "interval": 1
-                }),
-            ),
-            ("POST", "/auth/poll") => {
-                assert!(
-                    req.headers()["content-type"]
-                        .to_str()
-                        .unwrap()
-                        .starts_with("application/json")
-                );
-                (200, serde_json::json!({"access_token": "session"}))
+    static CANCELS: AtomicUsize = AtomicUsize::new(0);
+    fn mock(req: Request<SendBody>, _: MiddlewareNext) -> Result<Response<Body>, ureq::Error> {
+        let (status, body) = match req.uri().path() {
+            "/auth/start" => {
+                assert_eq!(req.headers()["authorization"], "Bearer original");
+                (
+                    201,
+                    serde_json::json!({"login_url": format!("{API}/auth/discord?id={}", "a".repeat(43)), "pairing_code":"001234", "poll_token":"b".repeat(43), "expires_in":300, "interval":3}),
+                )
             }
-            ("GET", "/me") => match req.headers()["authorization"].to_str().unwrap() {
-                "Bearer session" => (200, serde_json::json!({"user": {"display_name": "Long"}})),
+            "/auth/poll" => {
+                assert_eq!(req.headers()["authorization"], "Bearer original");
+                (
+                    200,
+                    serde_json::json!({"status":"linked","provider":"discord"}),
+                )
+            }
+            "/auth/cancel" => {
+                assert_eq!(req.headers()["authorization"], "Bearer original");
+                CANCELS.fetch_add(1, Ordering::SeqCst);
+                (200, serde_json::json!({"status":"cancelled"}))
+            }
+            "/me" => match req.headers()["authorization"].to_str().unwrap() {
+                "Bearer original" => (
+                    200,
+                    serde_json::json!({"user":{"id":"same-user","display_name":"Long","providers":["discord","google"]}}),
+                ),
                 "Bearer offline" => (503, serde_json::Value::Null),
                 _ => (401, serde_json::Value::Null),
             },
-            ("POST", "/auth/logout") => match req.headers()["authorization"].to_str().unwrap() {
-                "Bearer session" => (200, serde_json::json!({"ok": true})),
-                "Bearer offline" => (503, serde_json::Value::Null),
-                _ => panic!("unexpected token"),
-            },
+            "/auth/logout" => (503, serde_json::Value::Null),
             _ => panic!("unexpected request"),
         };
         Ok(Response::builder()
@@ -349,94 +570,171 @@ mod tests {
             .body(Body::builder().data(body.to_string()))
             .unwrap())
     }
-
-    #[test]
-    fn pairing_preserves_zeroes_and_can_be_cancelled_then_retried() {
-        let agent = ureq::Agent::config_builder()
-            .middleware(mock_worker)
+    fn test_agent() -> ureq::Agent {
+        ureq::Agent::config_builder()
+            .middleware(mock)
             .build()
-            .into();
-        let (commands, inbox) = mpsc::channel();
-        let (updates, events) = mpsc::channel();
-        let launch = |url: &str| {
-            assert_eq!(url, format!("{API}/auth/google?id=test"));
-            assert!(matches!(events.try_recv(), Ok(View::Pairing(code)) if code == "001234"));
-            Ok(())
-        };
-        commands.send(Action::Cancel).unwrap();
-        assert!(matches!(
-            login(&agent, &inbox, &updates, launch),
-            Err(View::Guest)
-        ));
-        let Ok(session) = login(&agent, &inbox, &updates, launch) else {
-            panic!("login")
-        };
-        let mut token = Some(session.access_token);
-        assert!(
-            matches!(profile(&agent, &mut token, false), View::SignedIn {name, ..} if name == "Long")
-        );
-        assert!(matches!(
-            end_session(&agent, &mut token, false),
-            View::Guest
-        ));
-        assert!(token.is_none());
+            .into()
+    }
+    fn user() -> User {
+        User {
+            id: "same-user".into(),
+            display_name: "Long".into(),
+            providers: vec!["google".into()],
+        }
     }
 
     #[test]
-    fn cancel_ignores_late_profile_until_logout_finishes() {
+    fn link_keeps_original_session_and_cancellation_reaches_server() {
+        let agent = test_agent();
+        let (commands, inbox) = mpsc::channel();
+        let (updates, events) = mpsc::channel();
+        let mut pending = None;
+        let result = pairing(
+            &agent,
+            &inbox,
+            &updates,
+            Provider::Discord,
+            Some("original"),
+            &mut pending,
+            |_| {
+                assert!(matches!(events.try_recv(), Ok(Update::Pairing(code)) if code == "001234"));
+                commands.send(Action::Cancel).unwrap();
+                Ok(())
+            },
+        );
+        assert!(matches!(result, Err(PairError::Cancelled)));
+        let before = CANCELS.load(Ordering::SeqCst);
+        assert!(cancel_pending(&agent, &mut pending, Some("original")));
+        assert!(pending.is_none());
+        assert!(CANCELS.load(Ordering::SeqCst) > before);
+        let result = pairing(
+            &agent,
+            &inbox,
+            &updates,
+            Provider::Discord,
+            Some("original"),
+            &mut pending,
+            |_| Ok(()),
+        );
+        assert!(matches!(result, Ok(PairResult::Linked)));
+        assert!(pending.is_none());
+        let mut token = Some("original".to_string());
+        let mut profile_user = None;
+        assert!(matches!(
+            profile(&agent, &mut token, &mut profile_user, false),
+            View::SignedIn
+        ));
+        assert_eq!(token.as_deref(), Some("original"));
+        let linked = profile_user.unwrap();
+        assert_eq!(linked.id, "same-user");
+        assert_eq!(linked.providers, ["discord", "google"]);
+    }
+    #[test]
+    fn close_blocks_late_results_and_preserves_account_until_cancel_settles() {
         let (commands, inbox) = mpsc::channel();
         let (updates, events) = mpsc::channel();
         let mut app = App::new();
         app.insert_resource(Auth {
-            view: View::Pairing("001234".into()),
+            open: true,
+            view: View::Busy,
+            user: Some(user()),
             commands: Some(commands),
             events: Some(Mutex::new(events)),
+            ..default()
         })
         .add_systems(PreUpdate, receive);
-        app.world_mut().resource_mut::<Auth>().activate();
+        app.world_mut().resource_mut::<Auth>().close();
         assert!(matches!(inbox.try_recv(), Ok(Action::Cancel)));
+        updates.send(Update::Pairing("001234".into())).unwrap();
+        app.update();
+        assert!(matches!(
+            app.world().resource::<Auth>().view,
+            View::Cancelling
+        ));
         updates
-            .send(View::SignedIn {
-                name: "Long".into(),
-                saved: true,
+            .send(Update::Settled {
+                view: View::Failed("auth.failed"),
+                user: None,
+                saved: false,
+                cancelled: false,
             })
             .unwrap();
         app.update();
-        let view = &app.world().resource::<Auth>().view;
-        assert!(matches!(view, View::Cancelling));
-        updates.send(View::LogoutFailed).unwrap();
+        assert!(app.world().resource::<Auth>().user.is_some());
+        updates
+            .send(Update::Settled {
+                view: View::SignedIn,
+                user: Some(user()),
+                saved: true,
+                cancelled: true,
+            })
+            .unwrap();
         app.update();
-        let view = &app.world().resource::<Auth>().view;
-        assert!(matches!(view, View::LogoutFailed));
-        app.world_mut().resource_mut::<Auth>().activate();
-        assert!(matches!(inbox.try_recv(), Ok(Action::Logout)));
+        assert!(matches!(
+            app.world().resource::<Auth>().view,
+            View::SignedIn
+        ));
+        assert!(!app.world().resource::<Auth>().open);
     }
-
     #[test]
-    fn cancel_keeps_token_for_retry_when_logout_fails() {
-        let agent = ureq::Agent::config_builder()
-            .middleware(mock_worker)
+    fn pending_cancel_is_retained_on_failure_and_expired_session_is_forgotten() {
+        let fail_agent: ureq::Agent = ureq::Agent::config_builder()
+            .middleware(|_: Request<SendBody>, _: MiddlewareNext| {
+                Ok(Response::builder()
+                    .status(503)
+                    .body(Body::builder().data("{}"))
+                    .unwrap())
+            })
             .build()
             .into();
-        let mut token = Some("offline".to_owned());
+        let mut pending = Some(Pending {
+            poll_token: "b".repeat(43),
+            linking: true,
+        });
+        assert!(!cancel_pending(&fail_agent, &mut pending, Some("original")));
+        assert!(pending.is_some());
+        let agent = test_agent();
+        let mut token = Some("offline".to_string());
+        let mut account = Some(user());
         assert!(matches!(
-            end_session(&agent, &mut token, false),
+            profile(&agent, &mut token, &mut account, false),
+            View::Offline
+        ));
+        assert!(token.is_some());
+        assert!(matches!(
+            end_session(&agent, &mut token, &mut account, false),
             View::LogoutFailed
         ));
-        assert_eq!(token.as_deref(), Some("offline"));
-    }
-
-    #[test]
-    fn keep_session_when_offline_but_forget_expired_session() {
-        let agent = ureq::Agent::config_builder()
-            .middleware(mock_worker)
-            .build()
-            .into();
-        let mut token = Some("offline".to_owned());
-        assert!(matches!(profile(&agent, &mut token, false), View::Offline));
         assert!(token.is_some());
-        token = Some("expired".to_owned());
-        assert!(matches!(profile(&agent, &mut token, false), View::Guest));
+        token = Some("expired".into());
+        assert!(matches!(
+            profile(&agent, &mut token, &mut account, false),
+            View::Guest
+        ));
         assert!(token.is_none());
+        assert!(account.is_none());
+    }
+    #[test]
+    fn provider_actions_cannot_replace_linked_identity_or_overlap() {
+        let (commands, inbox) = mpsc::channel();
+        let mut auth = Auth {
+            user: Some(user()),
+            commands: Some(commands),
+            ..default()
+        };
+        auth.choose(Provider::Google);
+        assert!(inbox.try_recv().is_err());
+        auth.choose(Provider::Discord);
+        assert!(matches!(
+            inbox.try_recv(),
+            Ok(Action::Link(Provider::Discord))
+        ));
+        auth.choose(Provider::Discord);
+        assert!(inbox.try_recv().is_err());
+        assert!(!valid_token("https://other.example"));
+        assert!(!valid_token(&"é".repeat(43)));
+        assert_eq!(status_key(409), "auth.conflict");
+        assert_eq!(status_key(429), "auth.rate_limited");
     }
 }
