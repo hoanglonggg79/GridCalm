@@ -74,6 +74,7 @@ pub fn spawn(
     ] {
         parent.spawn((
             Link(url),
+            crate::ui::HoverButton::new(Vec2::splat(88.), crate::ui::HoverScope::Menu),
             Decor::Footer(Vec2::new(x, 124.)),
             Sprite {
                 image: image.clone(),

@@ -188,6 +188,8 @@ pub struct MenuArtAssets {
     pub btn_setting: Handle<Image>,
     pub btn_exit: Handle<Image>,
     pub btn_small: Handle<Image>,
+    pub provider_google: Handle<Image>,
+    pub provider_discord: Handle<Image>,
     pub icon_infinity: Handle<Image>,
     pub icon_gear: Handle<Image>,
     pub icon_exit: Handle<Image>,
@@ -214,6 +216,24 @@ pub fn load_menu_assets(images: &mut Textures) -> (MenuGradientRes, MenuArtAsset
         btn_small: images.load("btn_small", || {
             make_button_texture(180, 68, [52, 130, 232], [26, 82, 168], 16.0, 6.0, 255)
         }),
+        provider_google: images.dynamic(make_button_texture(
+            520,
+            76,
+            [248, 250, 255],
+            [205, 216, 236],
+            16.,
+            6.,
+            255,
+        )),
+        provider_discord: images.dynamic(make_button_texture(
+            520,
+            76,
+            [113, 123, 255],
+            [67, 72, 190],
+            16.,
+            6.,
+            255,
+        )),
         icon_infinity: images.load("icon_infinity", || make_infinity_icon(96)),
         icon_gear: images.load("icon_gear", || make_gear_icon(96)),
         icon_exit: images.load("icon_exit", || make_exit_icon(64)),

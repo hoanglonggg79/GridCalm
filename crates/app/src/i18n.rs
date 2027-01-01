@@ -118,6 +118,7 @@ mod tests {
             "auth.provider_linked",
             "auth.choose",
             "auth.optional",
+            "auth.cloud_pending",
             "auth.conflict",
             "auth.rate_limited",
             "auth.unavailable",

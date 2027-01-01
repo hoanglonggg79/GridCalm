@@ -21,6 +21,7 @@ mod menu_art;
 mod menu_decor;
 mod persistence;
 mod theme;
+mod transition;
 mod tray;
 mod ui;
 mod vfx;
@@ -175,6 +176,7 @@ fn setup(
     let mut textures = media::Textures::new(&mut images, root.join("images"));
     let (menu_grad, menu_art) = menu_art::load_menu_assets(&mut textures);
     let block_art = block_art::load(&mut textures);
+    transition::spawn(&mut commands, &block_art);
     board::spawn_board(&mut commands, &block_art);
     tray::spawn_tray(&mut commands, &block_art);
     ghost::spawn_ghost_pools(&mut commands, &block_art);
@@ -225,6 +227,9 @@ mod tests {
                 UiPlugin,
             ))
             .add_systems(Startup, setup);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f64(1. / 60.),
+        ));
         app.world_mut().spawn(Window::default());
         app.update();
         let press = |app: &mut App, key| {
@@ -235,6 +240,14 @@ mod tests {
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .reset_all();
+            app.update();
+            // Run the curtain to completion with a deterministic clock.
+            for _ in 0..100 {
+                if !app.world().resource::<transition::Transition>().active() {
+                    break;
+                }
+                app.update();
+            }
             app.update();
         };
         // Dùng một handle riêng để kiểm tra nhạc nền ngay cả khi chưa có game_theme.wav.

@@ -5,6 +5,7 @@
 //! Bevy 0.20 đã đổi tên Event → Message (`MessageReader`/`MessageWriter`).
 
 use crate::AppState;
+use crate::transition::{Destination, Transition};
 use bevy::prelude::*;
 use gridcalm_core::session::{GameSession, MoveOutcome};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -69,7 +70,8 @@ pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(Update, (Turn::Input, Turn::Apply, Turn::Display).chain())
+        app.init_resource::<Transition>()
+            .configure_sets(Update, (Turn::Input, Turn::Apply, Turn::Display).chain())
             .insert_resource(SessionRes(GameSession::new(random_seed())))
             .add_message::<PlaceIntent>()
             .add_message::<RestartIntent>()
@@ -98,8 +100,12 @@ fn handle_place_intent(
     mut score_w: MessageWriter<ScoreChanged>,
     mut refill_w: MessageWriter<TrayRefilled>,
     mut over_w: MessageWriter<GameOverEv>,
-    mut next_state: ResMut<NextState<AppState>>,
+    mut transition: ResMut<Transition>,
 ) {
+    if transition.active() {
+        intents.clear();
+        return;
+    }
     for intent in intents.read() {
         let previous_colors = *session.0.grid().colors();
         let Ok(outcome) = session.0.place(intent.slot, intent.x, intent.y) else {
@@ -121,7 +127,8 @@ fn handle_place_intent(
         placed_w.write(PiecePlaced(outcome.clone()));
         if outcome.game_over {
             over_w.write(GameOverEv);
-            next_state.set(AppState::GameOver);
+            transition.begin(Destination::GameOver);
+            break;
         }
     }
 }
