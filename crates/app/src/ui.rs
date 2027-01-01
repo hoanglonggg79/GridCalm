@@ -186,14 +186,10 @@ impl Plugin for UiPlugin {
             )
             .add_systems(
                 Update,
-                (
-                    animate_menu,
-                    crate::menu_decor::animate,
-                    sync_settings_text,
-                    sync_account,
-                )
+                (animate_menu, crate::menu_decor::animate, sync_settings_text)
                     .run_if(in_state(AppState::Menu)),
             )
+            .add_systems(Update, sync_account)
             .add_systems(
                 Update,
                 (
@@ -1211,6 +1207,7 @@ fn menu_button_rect(kind: MenuButtonKind) -> (Vec2, Vec2) {
 
 fn sync_account(
     auth: Res<Auth>,
+    state: Res<State<AppState>>,
     loc: Res<Localization>,
     camera: Single<&Projection, With<Camera2d>>,
     mut anchors: Query<&mut Transform, With<AccountAnchor>>,
@@ -1218,14 +1215,23 @@ fn sync_account(
     mut labels: Query<(&AccountText, &mut Text2d, &mut TextColor)>,
 ) {
     for mut tf in &mut anchors {
-        tf.translation = account_center(&camera).extend(2.);
+        let position = account_center(&camera).extend(2.);
+        if tf.translation != position {
+            tf.translation = position;
+        }
     }
     for mut vis in &mut overlays {
-        *vis = if auth.open {
+        let desired = if auth.open && *state.get() == AppState::Menu {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
+        if *vis != desired {
+            *vis = desired;
+        }
+    }
+    if !auth.is_changed() {
+        return;
     }
     let status = match &auth.view {
         View::Busy | View::Cancelling => loc.t("auth.busy"),
