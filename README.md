@@ -45,6 +45,8 @@ Mã Worker đã hỗ trợ Google, Discord và liên kết hai phương thức v
 
 Hộp thoại tài khoản hiển thị tên, ID GridCalm và các phương thức đã liên kết. Chọn **Liên kết** với phương thức còn thiếu để thêm cách đăng nhập. Muốn giữ tài khoản Google cũ, hãy đăng nhập Google trước rồi liên kết Discord. Chưa có đồng bộ điểm/cài đặt lên server. Push Git không tự triển khai Worker production.
 
+Nếu mất phản hồi khi liên kết, thao tác có thể đã hoàn tất trên server. Huỷ không gỡ liên kết đã hoàn tất. Sau khi xác nhận huỷ yêu cầu hoặc yêu cầu không còn hiệu lực, game tải lại hồ sơ để cập nhật các phương thức đã liên kết. Nếu chưa tải được hồ sơ, game giữ phiên và tạm khoá các nút Google/Discord; mở hộp thoại tài khoản rồi chọn **Kết nối lại** để kiểm tra lại. Nếu chưa xác nhận huỷ được, chọn **Huỷ yêu cầu** để thử huỷ trước.
+
 Backend được quản lý trong repository riêng tư [GridCalm-backend](https://github.com/hoanglonggg79/GridCalm-backend), với CI Worker/SQLite và Wrangler riêng. Checkout backend ở `server/` vẫn được repo game bỏ qua. Xem `server/README.md` để cấu hình rate limit, cron cleanup và triển khai. Nâng cấp giới hạn lưu lượng lần này không cần chạy lại schema hay migration.
 
 ## Phát triển

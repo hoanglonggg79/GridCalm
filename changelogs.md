@@ -1,3 +1,9 @@
+## Account linking recovery
+
+- Refresh the account profile after cancelling a link whose response may have been lost, including cancellation retries and late cancellation commands.
+- Preserve the offline state when profile refresh fails after pairing errors; keep provider actions disabled and expose the connection retry until the profile can be checked again.
+- Add worker-loop regression tests with mocked HTTP/browser access for lost responses, consumed requests, cancellation retries and late cancellation. Keep the original session during linking.
+
 ## Account dialog and Worker capacity hardening
 
 - Added a top-right Google/Discord account dialog with profile IDs, linked providers and authenticated linking.

@@ -245,8 +245,18 @@ fn agent() -> ureq::Agent {
 }
 fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<Update>) {
     let agent = agent();
-    let mut token = store::load().unwrap_or_default();
-    let mut saved = token.is_some();
+    let token = store::load().unwrap_or_default();
+    let saved = token.is_some();
+    run_worker(agent, token, saved, inbox, updates, |url| open::that(url));
+}
+fn run_worker(
+    agent: ureq::Agent,
+    mut token: Option<String>,
+    mut saved: bool,
+    inbox: mpsc::Receiver<Action>,
+    updates: mpsc::Sender<Update>,
+    launch: impl Fn(&str) -> std::io::Result<()>,
+) {
     let mut user = None;
     let mut pending = None;
     let mut recent_login = false;
@@ -270,7 +280,8 @@ fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<Update>) {
                     recent_login = false;
                     end_session(&agent, &mut token, &mut user, saved)
                 } else {
-                    idle(&user)
+                    // A late cancel can follow a committed link or an offline refresh.
+                    profile(&agent, &mut token, &mut user, saved)
                 }
             }
             Action::Login(provider) | Action::Link(provider) => {
@@ -288,7 +299,7 @@ fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<Update>) {
                         provider,
                         if linking { token.as_deref() } else { None },
                         &mut pending,
-                        |url| open::that(url),
+                        &launch,
                     );
                     match result {
                         Ok(PairResult::Authenticated { access_token }) if !linking => {
@@ -303,23 +314,16 @@ fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<Update>) {
                         Ok(_) => View::Failed("auth.failed"),
                         Err(PairError::Cancelled) => {
                             cancelled = true;
-                            if cancel_pending(&agent, &mut pending, token.as_deref()) {
-                                idle(&user)
-                            } else {
-                                View::CancelFailed
-                            }
+                            settle_pairing(&agent, &mut pending, &mut token, &mut user, saved, None)
                         }
-                        Err(PairError::Failed(key)) => {
-                            // Link may have committed before a response was lost. Refresh providers.
-                            if linking {
-                                let _ = profile(&agent, &mut token, &mut user, saved);
-                            }
-                            if cancel_pending(&agent, &mut pending, token.as_deref()) {
-                                View::Failed(key)
-                            } else {
-                                View::CancelFailed
-                            }
-                        }
+                        Err(PairError::Failed(key)) => settle_pairing(
+                            &agent,
+                            &mut pending,
+                            &mut token,
+                            &mut user,
+                            saved,
+                            Some(key),
+                        ),
                     }
                 }
             }
@@ -342,11 +346,26 @@ fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<Update>) {
         action = next;
     }
 }
-fn idle(user: &Option<User>) -> View {
-    if user.is_some() {
-        View::SignedIn
-    } else {
-        View::Guest
+fn settle_pairing(
+    agent: &ureq::Agent,
+    pending: &mut Option<Pending>,
+    token: &mut Option<String>,
+    user: &mut Option<User>,
+    saved: bool,
+    failure: Option<&'static str>,
+) -> View {
+    // Cancel first so a failed profile request cannot leave an active link behind.
+    // Keep the pending request on failure; retrying cancellation will reconcile too.
+    if !cancel_pending(agent, pending, token.as_deref()) {
+        return View::CancelFailed;
+    }
+    // Even a consumed request (410) may have committed a link. Keep Offline visible
+    // until /me succeeds so provider buttons stay blocked and Check remains available.
+    let view = profile(agent, token, user, saved);
+    match (view, failure) {
+        (View::Offline, _) => View::Offline,
+        (_, Some(key)) => View::Failed(key),
+        (view, None) => view,
     }
 }
 fn profile(
@@ -588,6 +607,174 @@ mod tests {
             display_name: "Long".into(),
             providers: vec!["google".into()],
         }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Recovery {
+        CancelLostResponse,
+        FailedPoll,
+        RetryCancel,
+        LateCancel,
+    }
+
+    // Drive the real command loop with HTTP middleware, without opening a browser
+    // or touching Credential Manager. The server commits before its reply is lost.
+    fn assert_link_recovery(recovery: Recovery) {
+        let (commands, inbox) = mpsc::channel();
+        let cancel_command = Mutex::new(Some(commands.clone()));
+        let profiles = AtomicUsize::new(0);
+        let cancels = AtomicUsize::new(0);
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .middleware(move |req: Request<SendBody>, _: MiddlewareNext| {
+                assert_eq!(req.headers()["authorization"], "Bearer original");
+                let (status, body) = match req.uri().path() {
+                    "/me" => match profiles.fetch_add(1, Ordering::SeqCst) {
+                        0 => (200, serde_json::json!({"user": {
+                            "id":"same-user", "display_name":"Long", "providers":["google"]
+                        }})),
+                        1 => (503, serde_json::Value::Null),
+                        2 if matches!(recovery, Recovery::LateCancel) => {
+                            (503, serde_json::Value::Null)
+                        }
+                        _ => (200, serde_json::json!({"user": {
+                            "id":"same-user", "display_name":"Long", "providers":["discord","google"]
+                        }})),
+                    },
+                    "/auth/start" => (201, serde_json::json!({
+                        "login_url":format!("{API}/auth/discord?id={}", "a".repeat(43)),
+                        "pairing_code":"001234", "poll_token":"b".repeat(43),
+                        "expires_in":300, "interval":3
+                    })),
+                    "/auth/poll" => {
+                        let command = cancel_command.lock().unwrap().take().unwrap();
+                        if matches!(recovery, Recovery::FailedPoll) {
+                            // A retry after a lost successful reply finds a consumed request.
+                            (410, serde_json::Value::Null)
+                        } else {
+                            command.send(Action::Cancel).unwrap();
+                            if matches!(recovery, Recovery::LateCancel) {
+                                return Ok(Response::builder()
+                                    .status(200)
+                                    .body(Body::builder().data("{\"status\":\"linked\"}"))
+                                    .unwrap());
+                            }
+                            return Err(ureq::Error::Io(std::io::Error::new(
+                                std::io::ErrorKind::ConnectionReset,
+                                "lost link response",
+                            )));
+                        }
+                    }
+                    "/auth/cancel" => {
+                        let attempt = cancels.fetch_add(1, Ordering::SeqCst);
+                        if matches!(recovery, Recovery::RetryCancel) && attempt == 0 {
+                            (503, serde_json::Value::Null)
+                        } else {
+                            (410, serde_json::Value::Null)
+                        }
+                    }
+                    _ => panic!("unexpected request: {}", req.uri().path()),
+                };
+                Ok(Response::builder()
+                    .status(status)
+                    .body(Body::builder().data(body.to_string()))
+                    .unwrap())
+            })
+            .build()
+            .into();
+        let (updates, events) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            run_worker(
+                agent,
+                Some("original".into()),
+                false,
+                inbox,
+                updates,
+                |_| Ok(()),
+            );
+        });
+        let next = || events.recv_timeout(Duration::from_secs(15)).unwrap();
+        assert!(matches!(
+            next(),
+            Update::Settled {
+                view: View::SignedIn,
+                ..
+            }
+        ));
+        commands.send(Action::Link(Provider::Discord)).unwrap();
+        assert!(matches!(next(), Update::Pairing(_)));
+        if matches!(recovery, Recovery::RetryCancel) {
+            assert!(matches!(
+                next(),
+                Update::Settled {
+                    view: View::CancelFailed,
+                    cancelled: true,
+                    ..
+                }
+            ));
+            commands.send(Action::Cancel).unwrap();
+        }
+        if matches!(recovery, Recovery::LateCancel) {
+            assert!(matches!(
+                next(),
+                Update::Settled {
+                    view: View::Offline,
+                    cancelled: false,
+                    ..
+                }
+            ));
+        }
+        let Update::Settled {
+            view,
+            user,
+            saved,
+            cancelled,
+        } = next()
+        else {
+            panic!("expected completed recovery");
+        };
+        assert!(matches!(view, View::Offline));
+        assert_eq!(cancelled, !matches!(recovery, Recovery::FailedPoll));
+        assert_eq!(user.as_ref().unwrap().providers, ["google"]);
+        let mut auth = Auth {
+            view,
+            user,
+            saved,
+            commands: Some(commands),
+            ..default()
+        };
+        auth.choose(Provider::Discord);
+        assert!(matches!(auth.view, View::Offline));
+        auth.activate();
+        let Update::Settled { view, user, .. } = next() else {
+            panic!("expected refreshed profile");
+        };
+        assert!(matches!(view, View::SignedIn));
+        let refreshed = user.unwrap();
+        assert_eq!(refreshed.id, "same-user");
+        assert_eq!(refreshed.providers, ["discord", "google"]);
+        drop(auth);
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn cancelled_link_with_lost_response_refreshes_and_allows_profile_retry() {
+        assert_link_recovery(Recovery::CancelLostResponse);
+    }
+
+    #[test]
+    fn failed_link_preserves_offline_until_profile_retry_succeeds() {
+        assert_link_recovery(Recovery::FailedPoll);
+    }
+
+    #[test]
+    fn failed_cancellation_retry_also_reconciles_committed_link() {
+        assert_link_recovery(Recovery::RetryCancel);
+    }
+
+    #[test]
+    fn late_cancel_keeps_profile_retry_available() {
+        assert_link_recovery(Recovery::LateCancel);
     }
 
     #[test]
