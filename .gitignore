@@ -4,4 +4,4 @@
 .env*
 .wrangler/
 client_secret*.json
-/server/*
+/server/
