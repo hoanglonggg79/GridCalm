@@ -1,4 +1,5 @@
 0.1.0
+- Kept server files local via /server/* in .gitignore and removed backend tests from public CI; Rust checks and portable builds remain in CI.
 - Added Worker support for Discord OAuth and authenticated Google/Discord account linking, with a migration that preserves existing Google accounts and sessions.
 - Added linked providers to /me, pending-request cancellation, provider-specific configuration, and CI coverage for linking, conflicts, expiry and migration.
 - Documented Discord app setup and backend deployment. The client still exposes Google only; the agreed top-right account button and Google/Discord dialog are next.

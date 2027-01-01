@@ -45,7 +45,7 @@ Mã Worker đã hỗ trợ Google, Discord và liên kết hai phương thức v
 
 **Client hiện vẫn chỉ có nút Google ở giữa menu.** Nút Đăng nhập góc trên phải, hộp thoại Google/Discord và thao tác liên kết là bước client tiếp theo, chưa có trong bản này. Chưa có đồng bộ điểm/cài đặt lên server. Việc bổ sung backend không đồng nghĩa Worker đang chạy đã được triển khai phiên bản mới.
 
-Xem [hướng dẫn tạo Discord OAuth app, migration D1 và triển khai Worker](server/README.md). Database Google hiện có cần chạy migration một lần trước khi thay Worker; tài khoản và phiên cũ được giữ nguyên.
+Thư mục `server/` chỉ giữ cục bộ và được bỏ qua bởi Git; source Worker, schema, migration, test và hướng dẫn triển khai không nằm trong checkout mới. Với workspace có sẵn backend, xem `server/README.md`. Database Google hiện có cần chạy migration một lần trước khi thay Worker; tài khoản và phiên cũ được giữ nguyên. CI công khai kiểm tra ứng dụng Rust, không chạy test backend cục bộ này.
 
 ## Phát triển
 
