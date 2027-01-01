@@ -254,8 +254,14 @@ fn worker(inbox: mpsc::Receiver<Action>, updates: mpsc::Sender<Update>) {
     loop {
         let mut cancelled = false;
         let view = match action {
-            Action::Check => profile(&agent, &mut token, &mut user, saved),
-            Action::Logout => end_session(&agent, &mut token, &mut user, saved),
+            Action::Check => {
+                recent_login = false;
+                profile(&agent, &mut token, &mut user, saved)
+            }
+            Action::Logout => {
+                recent_login = false;
+                end_session(&agent, &mut token, &mut user, saved)
+            }
             Action::Cancel => {
                 cancelled = true;
                 if !cancel_pending(&agent, &mut pending, token.as_deref()) {
