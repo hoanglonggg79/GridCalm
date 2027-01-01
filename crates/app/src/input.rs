@@ -71,6 +71,7 @@ pub fn cursor_world(
 }
 
 fn handle_input(
+    transition: Res<crate::transition::Transition>,
     touches: Res<Touches>,
     keys: Res<ButtonInput<KeyCode>>,
     mut mouse: MessageReader<MouseButtonInput>,
@@ -85,7 +86,9 @@ fn handle_input(
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     // Không để lần bấm nút ở menu/overlay lọt sang lượt chơi kế tiếp.
-    if *state.get() != AppState::Playing {
+    if transition.active() || *state.get() != AppState::Playing {
+        held.0 = None;
+        cursor.0 = None;
         mouse.clear();
         return;
     }
@@ -266,12 +269,22 @@ fn handle_input(
 
 /// Mất focus cửa sổ (alt-tab) khi đang chơi → tự tạm dừng (DESIGN §3.13).
 fn handle_focus_lost(
+    transition: Res<crate::transition::Transition>,
+    window: Single<&Window>,
     state: Res<State<AppState>>,
     mut sound: MessageWriter<Cue>,
     mut focus_msgs: MessageReader<WindowFocused>,
     mut held: ResMut<HeldPiece>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
+    if transition.active() {
+        focus_msgs.clear();
+        held.0 = None;
+        return;
+    }
+    if !window.focused && *state.get() == AppState::Playing {
+        next_state.set(AppState::Paused);
+    }
     for msg in focus_msgs.read() {
         if !msg.focused && *state.get() == AppState::Playing {
             if held.0.take().is_some() {

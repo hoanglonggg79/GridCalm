@@ -17,6 +17,7 @@ use crate::i18n::Localization;
 use crate::menu_art::{self, MenuArtAssets, MenuGradientRes};
 use crate::persistence::{self, ScoresRes, SettingsRes};
 use crate::theme;
+use crate::transition::{Destination, Transition, TransitionPlugin};
 use bevy::app::AppExit;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -49,13 +50,103 @@ struct AccountAnchor;
 #[derive(Component)]
 struct AccountOverlay;
 
+#[derive(Clone, Copy)]
+pub(crate) enum HoverScope {
+    Menu,
+    Settings,
+    Account,
+    Provider(Provider),
+    AccountAction,
+}
+
+#[derive(Component)]
+pub(crate) struct HoverButton {
+    size: Vec2,
+    scope: HoverScope,
+    tint: Color,
+}
+
+impl HoverButton {
+    pub(crate) fn new(size: Vec2, scope: HoverScope) -> Self {
+        Self::tinted(size, scope, Color::WHITE)
+    }
+
+    fn tinted(size: Vec2, scope: HoverScope, tint: Color) -> Self {
+        Self { size, scope, tint }
+    }
+}
+
+fn provider_disabled(auth: &Auth, provider: Provider) -> bool {
+    auth.waiting()
+        || matches!(
+            auth.view,
+            View::Offline | View::LogoutFailed | View::CancelFailed
+        )
+        || auth
+            .user
+            .as_ref()
+            .is_some_and(|user| user.providers.iter().any(|name| name == provider.name()))
+}
+
+fn account_action_enabled(auth: &Auth) -> bool {
+    !matches!(auth.view, View::Busy | View::Cancelling)
+        && (auth.user.is_some()
+            || matches!(
+                auth.view,
+                View::Pairing(_) | View::CancelFailed | View::Offline
+            ))
+}
+
+fn hover_buttons(
+    time: Res<Time>,
+    state: Res<State<AppState>>,
+    settings: Res<SettingsOpen>,
+    auth: Res<Auth>,
+    transition: Res<Transition>,
+    camera: Option<Single<(&Camera, &GlobalTransform)>>,
+    window: Single<&Window>,
+    mut buttons: Query<(&HoverButton, &GlobalTransform, &mut Transform, &mut Sprite)>,
+) {
+    let cursor = crate::input::cursor_world(camera, window);
+    let blend = 1. - (-16. * time.delta_secs()).exp();
+    for (button, global, mut tf, mut sprite) in &mut buttons {
+        let enabled = match button.scope {
+            HoverScope::Menu => !settings.0 && !auth.open,
+            HoverScope::Settings => settings.0 && !auth.open,
+            HoverScope::Account => auth.open,
+            HoverScope::Provider(provider) => auth.open && !provider_disabled(&auth, provider),
+            HoverScope::AccountAction => auth.open && account_action_enabled(&auth),
+        };
+        let interactive = enabled && *state.get() == AppState::Menu && !transition.active();
+        let hovered = interactive
+            && cursor
+                .is_some_and(|pos| hit_rect(pos, global.translation().truncate(), button.size));
+        tf.scale = tf
+            .scale
+            .lerp(Vec3::splat(if hovered { 1.045 } else { 1. }), blend);
+        let tint = button.tint.to_srgba();
+        let light = if hovered { 1.12 } else { 1. };
+        let disabled = match button.scope {
+            HoverScope::Provider(provider) => provider_disabled(&auth, provider),
+            HoverScope::AccountAction => !account_action_enabled(&auth),
+            _ => false,
+        };
+        sprite.color = Color::srgba(
+            (tint.red * light).min(1.),
+            (tint.green * light).min(1.),
+            (tint.blue * light).min(1.),
+            if disabled { 0.45 } else { tint.alpha },
+        );
+    }
+}
+
 /// Nút nhỏ `Exit` ở góc dưới-phải của cụm menu căn giữa.
 pub const MENU_EXIT_SIZE: Vec2 = Vec2::new(190.0, 62.0);
 pub const MENU_EXIT_CENTER: Vec2 = Vec2::new(260.0, -595.0);
 
 /// Vị trí các nút trong modal Cài đặt (toạ độ thế giới).
-const SET_VOL_MINUS_CENTER: Vec2 = Vec2::new(80.0, 90.0);
-const SET_VOL_PLUS_CENTER: Vec2 = Vec2::new(210.0, 90.0);
+const SET_VOL_MINUS_CENTER: Vec2 = Vec2::new(34.0, 90.0);
+const SET_VOL_PLUS_CENTER: Vec2 = Vec2::new(256.0, 90.0);
 const SET_VOL_BTN_SIZE: Vec2 = Vec2::new(72.0, 56.0);
 const SET_SHAKE_CENTER: Vec2 = Vec2::new(145.0, -10.0);
 const SET_FULL_CENTER: Vec2 = Vec2::new(145.0, -110.0);
@@ -173,7 +264,9 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SettingsOpen>()
+        app.add_plugins(TransitionPlugin)
+            .init_resource::<SettingsOpen>()
+            .add_systems(Update, hover_buttons)
             .add_systems(
                 Update,
                 hover_game_buttons.run_if(not(in_state(AppState::Menu))),
@@ -204,18 +297,23 @@ impl Plugin for UiPlugin {
 }
 
 fn hover_game_buttons(
+    time: Res<Time>,
+    transition: Res<Transition>,
     state: Res<State<AppState>>,
     camera: Option<Single<(&Camera, &GlobalTransform)>>,
     window: Single<&Window>,
     mut buttons: Query<(&GameButton, &mut Transform, &mut Sprite)>,
 ) {
-    let cursor = crate::input::cursor_world(camera, window);
+    let cursor = (!transition.active())
+        .then(|| crate::input::cursor_world(camera, window))
+        .flatten();
     for (button, mut tf, mut sprite) in &mut buttons {
         let hovered = cursor.is_some_and(|p| match button {
             GameButton::Pause => *state.get() == AppState::Playing && crate::input::pause_hit(p),
             GameButton::Action => hit_rect(p, tf.translation.truncate(), ACTION_SIZE),
         });
-        tf.scale = Vec3::splat(if hovered { 1.045 } else { 1. });
+        let target = Vec3::splat(if hovered { 1.045 } else { 1. });
+        tf.scale = tf.scale.lerp(target, 1. - (-16. * time.delta_secs()).exp());
         sprite.color = if hovered {
             Color::srgb(1.12, 1.12, 1.12)
         } else {
@@ -790,6 +888,7 @@ pub fn spawn_hud(
         parent
             .spawn((
                 AccountAnchor,
+                HoverButton::new(ACCOUNT_SIZE, HoverScope::Menu),
                 Sprite {
                     image: menu_art.btn_exit.clone(),
                     custom_size: Some(ACCOUNT_SIZE),
@@ -884,13 +983,34 @@ pub fn spawn_hud(
             parent.spawn((
                 Sprite {
                     image: block_art.card.clone(),
-                    custom_size: Some(Vec2::new(880., 800.)),
+                    custom_size: Some(Vec2::new(920., 860.)),
                     ..default()
                 },
                 Transform::from_xyz(0., 0., 0.1),
             ));
+            for (i, id) in gridcalm_core::piece::ColorId::ALL.into_iter().enumerate() {
+                parent.spawn((
+                    Sprite {
+                        image: block_art.block(id),
+                        custom_size: Some(Vec2::splat(30.)),
+                        ..default()
+                    },
+                    Transform::from_xyz((i as f32 - 3.) * 42., 385., 0.3),
+                ));
+            }
+            parent.spawn((
+                Text2d::new(loc.t("auth.cloud_pending")),
+                TextFont {
+                    font: regular.clone().into(),
+                    font_size: FontSize::Px(22.),
+                    ..default()
+                },
+                TextLayout::justify(Justify::Center),
+                TextColor(theme::TEXT_DIM),
+                Transform::from_xyz(0., -348., 0.3),
+            ));
             for (kind, y, size) in [
-                (AccountText::Profile, 290., 28.),
+                (AccountText::Profile, 300., 28.),
                 (AccountText::Status, 178., 25.),
             ] {
                 parent.spawn((
@@ -906,15 +1026,31 @@ pub fn spawn_hud(
                     Transform::from_xyz(0., y, 0.3),
                 ));
             }
-            for (kind, center) in [
-                (AccountText::Google, GOOGLE_CENTER),
-                (AccountText::Discord, DISCORD_CENTER),
-                (AccountText::Action, AUTH_ACTION),
+            for (kind, center, scope, image) in [
+                (
+                    AccountText::Google,
+                    GOOGLE_CENTER,
+                    HoverScope::Provider(Provider::Google),
+                    &menu_art.provider_google,
+                ),
+                (
+                    AccountText::Discord,
+                    DISCORD_CENTER,
+                    HoverScope::Provider(Provider::Discord),
+                    &menu_art.provider_discord,
+                ),
+                (
+                    AccountText::Action,
+                    AUTH_ACTION,
+                    HoverScope::AccountAction,
+                    &menu_art.btn_exit,
+                ),
             ] {
                 parent
                     .spawn((
+                        HoverButton::new(PROVIDER_SIZE, scope),
                         Sprite {
-                            image: menu_art.btn_exit.clone(),
+                            image: image.clone(),
                             custom_size: Some(PROVIDER_SIZE),
                             ..default()
                         },
@@ -935,6 +1071,7 @@ pub fn spawn_hud(
             }
             parent
                 .spawn((
+                    HoverButton::new(PROVIDER_SIZE, HoverScope::Account),
                     Sprite {
                         image: menu_art.btn_exit.clone(),
                         custom_size: Some(PROVIDER_SIZE),
@@ -971,7 +1108,7 @@ pub fn spawn_hud(
         parent.spawn((
             Sprite {
                 image: block_art.card.clone(),
-                custom_size: Some(Vec2::new(580.0, 560.0)),
+                custom_size: Some(Vec2::new(700.0, 560.0)),
                 ..default()
             },
             Transform::from_xyz(0.0, -10.0, 0.1),
@@ -1006,6 +1143,7 @@ pub fn spawn_hud(
                     custom_size: Some(SET_VOL_BTN_SIZE),
                     ..default()
                 },
+                HoverButton::new(SET_VOL_BTN_SIZE, HoverScope::Settings),
                 Transform::from_xyz(SET_VOL_MINUS_CENTER.x, SET_VOL_MINUS_CENTER.y, 0.3),
             ))
             .with_children(|b| {
@@ -1038,6 +1176,7 @@ pub fn spawn_hud(
                     custom_size: Some(SET_VOL_BTN_SIZE),
                     ..default()
                 },
+                HoverButton::new(SET_VOL_BTN_SIZE, HoverScope::Settings),
                 Transform::from_xyz(SET_VOL_PLUS_CENTER.x, SET_VOL_PLUS_CENTER.y, 0.3),
             ))
             .with_children(|b| {
@@ -1070,6 +1209,7 @@ pub fn spawn_hud(
                     custom_size: Some(SET_TOGGLE_SIZE),
                     ..default()
                 },
+                HoverButton::new(SET_TOGGLE_SIZE, HoverScope::Settings),
                 Transform::from_xyz(SET_SHAKE_CENTER.x, SET_SHAKE_CENTER.y, 0.3),
             ))
             .with_children(|b| {
@@ -1103,6 +1243,7 @@ pub fn spawn_hud(
                     custom_size: Some(SET_TOGGLE_SIZE),
                     ..default()
                 },
+                HoverButton::new(SET_TOGGLE_SIZE, HoverScope::Settings),
                 Transform::from_xyz(SET_FULL_CENTER.x, SET_FULL_CENTER.y, 0.3),
             ))
             .with_children(|b| {
@@ -1126,6 +1267,7 @@ pub fn spawn_hud(
                     custom_size: Some(SET_CLOSE_SIZE),
                     ..default()
                 },
+                HoverButton::new(SET_CLOSE_SIZE, HoverScope::Settings),
                 Transform::from_xyz(SET_CLOSE_CENTER.x, SET_CLOSE_CENTER.y, 0.3),
             ))
             .with_children(|b| {
@@ -1145,6 +1287,7 @@ pub fn spawn_hud(
 
 /// Cập nhật nền gradient HSL mượt theo thời gian + nhấp nhô nhẹ cho logo `GRIDCALM` + hover nút.
 fn animate_menu(
+    transition: Res<Transition>,
     time: Res<Time>,
     settings_open: Res<SettingsOpen>,
     auth: Res<Auth>,
@@ -1175,7 +1318,7 @@ fn animate_menu(
         tf.rotation = Quat::from_rotation_z(letter.base_rot + dr);
     }
 
-    let cursor = if settings_open.0 || auth.open {
+    let cursor = if settings_open.0 || auth.open || transition.active() {
         None
     } else {
         crate::input::cursor_world(camera, window)
@@ -1188,11 +1331,12 @@ fn animate_menu(
         } else {
             Color::WHITE
         };
-        tf.translation.y = if hovered {
-            btn.base_y + 3.0
-        } else {
-            btn.base_y
-        };
+        let blend = 1. - (-16. * time.delta_secs()).exp();
+        let target_y = btn.base_y + if hovered { 5. } else { 0. };
+        tf.translation.y += (target_y - tf.translation.y) * blend;
+        tf.scale = tf
+            .scale
+            .lerp(Vec3::splat(if hovered { 1.025 } else { 1. }), blend);
     }
 }
 
@@ -1316,6 +1460,10 @@ fn sync_account(
         };
         color.0 = if disabled {
             Color::srgb(0.52, 0.59, 0.69)
+        } else if matches!(kind, AccountText::Google) {
+            Color::srgb(0.10, 0.16, 0.26)
+        } else if matches!(kind, AccountText::Status) {
+            theme::ACCENT
         } else {
             Color::WHITE
         };
@@ -1419,15 +1567,18 @@ impl Pointer<'_, '_> {
 }
 
 fn handle_overlay_input(
+    mut transition: ResMut<Transition>,
     state: Res<State<AppState>>,
     pointer: Pointer,
     window: Single<&Window>,
     keys: Res<ButtonInput<KeyCode>>,
     mut next: ResMut<NextState<AppState>>,
-    mut restart: MessageWriter<RestartIntent>,
     mut sound: MessageWriter<crate::audio::Cue>,
     mut click: MessageWriter<UiClick>,
 ) {
+    if transition.active() {
+        return;
+    }
     let paused = *state.get() == AppState::Paused;
     let primary = if paused { PAUSE_ACTION } else { OVER_ACTION };
     let pressed = pointer.press(&window);
@@ -1441,11 +1592,12 @@ fn handle_overlay_input(
             next.set(AppState::Playing);
         }
     } else if hit(primary) || keys.just_pressed(KeyCode::KeyR) {
-        restart.write(RestartIntent);
+        transition.begin(Destination::Playing);
     }
 }
 
 fn handle_menu_input(
+    mut transition: ResMut<Transition>,
     mut auth: ResMut<Auth>,
     keys: Res<ButtonInput<KeyCode>>,
     pointer: Pointer,
@@ -1456,8 +1608,10 @@ fn handle_menu_input(
     mut settings_open: ResMut<SettingsOpen>,
     mut settings: ResMut<SettingsRes>,
     mut window: Single<&mut Window>,
-    mut restart: MessageWriter<RestartIntent>,
 ) {
+    if transition.active() {
+        return;
+    }
     let press = pointer.press(&window);
     if auth.open {
         if keys.just_pressed(KeyCode::Escape)
@@ -1466,13 +1620,17 @@ fn handle_menu_input(
             click_w.write(UiClick);
             auth.close();
         } else if let Some(pos) = press {
-            if hit_rect(pos, GOOGLE_CENTER, PROVIDER_SIZE) {
+            if hit_rect(pos, GOOGLE_CENTER, PROVIDER_SIZE)
+                && !provider_disabled(&auth, Provider::Google)
+            {
                 click_w.write(UiClick);
                 auth.choose(Provider::Google);
-            } else if hit_rect(pos, DISCORD_CENTER, PROVIDER_SIZE) {
+            } else if hit_rect(pos, DISCORD_CENTER, PROVIDER_SIZE)
+                && !provider_disabled(&auth, Provider::Discord)
+            {
                 click_w.write(UiClick);
                 auth.choose(Provider::Discord);
-            } else if hit_rect(pos, AUTH_ACTION, PROVIDER_SIZE) {
+            } else if hit_rect(pos, AUTH_ACTION, PROVIDER_SIZE) && account_action_enabled(&auth) {
                 click_w.write(UiClick);
                 auth.activate();
             }
@@ -1516,7 +1674,7 @@ fn handle_menu_input(
     }
 
     if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::Space) {
-        restart.write(RestartIntent);
+        transition.begin(Destination::Playing);
         return;
     }
     if let Some(pos) = press {
@@ -1524,7 +1682,7 @@ fn handle_menu_input(
             click_w.write(UiClick);
             auth.open = true;
         } else if hit_rect(pos, MENU_CLASSIC_CENTER, MENU_BTN_SIZE) {
-            restart.write(RestartIntent);
+            transition.begin(Destination::Playing);
         } else if hit_rect(pos, MENU_SETTING_CENTER, MENU_BTN_SIZE) {
             click_w.write(UiClick);
             settings_open.0 = true;
