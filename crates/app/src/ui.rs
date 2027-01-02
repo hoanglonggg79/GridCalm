@@ -166,7 +166,13 @@ pub struct SettingsOpen(pub bool);
 pub struct ScoreText;
 
 #[derive(Component)]
-pub struct ComboText;
+pub struct ComboText(String);
+
+#[derive(Component)]
+struct ComboLetter(usize);
+
+#[derive(Component)]
+struct RecordToast;
 
 /// Đánh dấu chữ HUD thuộc ván đấu (tiêu đề/điểm/kỷ lục/combo/gợi ý) để ẩn
 /// hẳn ở Menu. ComboText cũng mang marker này nhưng visibility của nó do
@@ -273,7 +279,12 @@ impl Plugin for UiPlugin {
             )
             .add_systems(
                 Update,
-                (handle_hud_messages, sync_overlays)
+                (
+                    handle_hud_messages,
+                    sync_overlays,
+                    animate_combo,
+                    show_record_toast,
+                )
                     .chain()
                     .in_set(crate::core_bridge::Turn::Display),
             )
@@ -685,15 +696,38 @@ pub fn spawn_hud(
     let mut combo = text_entity(
         commands,
         bold.clone(),
-        loc.t_fmt("hud.combo", &[("combo", "2")]),
+        String::new(),
         30.0,
         theme::ACCENT,
         Vec3::new(0.0, -639.0, 4.0),
     );
     combo
-        .insert(ComboText)
+        .insert(ComboText(String::new()))
         .insert(HudText)
-        .insert(Visibility::Hidden);
+        .insert(Visibility::Hidden)
+        .with_children(|line| {
+            for i in 0..64 {
+                line.spawn((
+                    ComboLetter(i),
+                    TextSpan::default(),
+                    TextFont {
+                        font: bold.clone().into(),
+                        font_size: FontSize::Px(30.),
+                        ..default()
+                    },
+                    TextColor(theme::ACCENT),
+                ));
+            }
+        });
+    text_entity(
+        commands,
+        bold.clone(),
+        String::new(),
+        28.,
+        Color::srgb_u8(255, 220, 128),
+        Vec3::new(0., 454., 8.),
+    )
+    .insert((RecordToast, Visibility::Hidden));
     let mut hint = text_entity(
         commands,
         regular.clone(),
@@ -1739,7 +1773,7 @@ fn handle_hud_messages(
     mut roll: Local<ScoreRoll>,
     mut score: Query<(&mut Text2d, &mut Transform), With<ScoreText>>,
     mut combo: Query<
-        (&mut Text2d, &mut Visibility),
+        (&mut ComboText, &mut Visibility),
         (
             With<ComboText>,
             Without<ScoreText>,
@@ -1855,6 +1889,75 @@ fn handle_hud_messages(
     }
 }
 
+fn animate_combo(
+    time: Res<Time>,
+    session: Res<SessionRes>,
+    state: Res<State<AppState>>,
+    label: Query<&ComboText>,
+    mut letters: Query<(&ComboLetter, &mut TextSpan, &mut TextColor)>,
+    mut phase: Local<f32>,
+) {
+    if *state.get() == AppState::Playing {
+        *phase = (*phase + time.delta_secs() * 85.) % 360.;
+    }
+    let Ok(label) = label.single() else { return };
+    for (letter, mut text, mut color) in &mut letters {
+        let value = label
+            .0
+            .chars()
+            .nth(letter.0)
+            .map(|c| c.to_string())
+            .unwrap_or_default();
+        if text.0 != value {
+            text.0 = value;
+        }
+        color.0 = if session.0.combo() >= 4 {
+            Color::hsl((*phase + letter.0 as f32 * 19.) % 360., 0.9, 0.72)
+        } else {
+            theme::ACCENT
+        };
+    }
+}
+
+fn show_record_toast(
+    time: Res<Time>,
+    state: Res<State<AppState>>,
+    scores: Res<ScoresRes>,
+    loc: Res<Localization>,
+    mut restart: MessageReader<RestartIntent>,
+    mut changed: MessageReader<ScoreChanged>,
+    mut shown: Local<bool>,
+    mut remaining: Local<f32>,
+    mut toast: Query<(&mut Text2d, &mut Visibility, &mut TextColor), With<RecordToast>>,
+) {
+    if restart.read().count() > 0 {
+        *shown = false;
+        *remaining = 0.;
+    }
+    if changed.read().any(|msg| msg.score > scores.previous_best) && !*shown {
+        *shown = true;
+        *remaining = 4.;
+        for (mut text, _, _) in &mut toast {
+            text.0 = loc.t_fmt(
+                "hud.record_broken",
+                &[("best", &scores.previous_best.to_string())],
+            );
+        }
+    }
+    let visible = *remaining > 0. && *state.get() == AppState::Playing;
+    for (_, mut vis, mut color) in &mut toast {
+        *vis = if visible {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+        color.0 = Color::srgba(1., 0.86, 0.5, (*remaining / 0.6).clamp(0., 1.));
+    }
+    if visible {
+        *remaining = (*remaining - time.delta_secs()).max(0.);
+    }
+}
+
 fn sync_overlays(
     state: Res<State<AppState>>,
     session: Res<SessionRes>,
@@ -1922,7 +2025,62 @@ fn sync_overlays(
 
 #[cfg(test)]
 mod tests {
-    use super::ScoreRoll;
+    use super::*;
+
+    #[test]
+    fn record_notice_appears_once_per_game_and_resets_on_restart() {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .insert_resource(State::new(AppState::Playing))
+            .insert_resource(Localization::new())
+            .insert_resource(ScoresRes {
+                previous_best: 100,
+                ..default()
+            })
+            .add_message::<RestartIntent>()
+            .add_message::<ScoreChanged>()
+            .add_systems(Update, show_record_toast);
+        let toast = app
+            .world_mut()
+            .spawn((
+                RecordToast,
+                Text2d::default(),
+                Visibility::Hidden,
+                TextColor::default(),
+            ))
+            .id();
+        app.world_mut().write_message(ScoreChanged { score: 100 });
+        app.update();
+        assert_eq!(
+            *app.world().get::<Visibility>(toast).unwrap(),
+            Visibility::Hidden
+        );
+        app.world_mut().write_message(ScoreChanged { score: 101 });
+        app.update();
+        assert_eq!(
+            *app.world().get::<Visibility>(toast).unwrap(),
+            Visibility::Visible
+        );
+        assert!(app.world().get::<Text2d>(toast).unwrap().0.contains("100"));
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(5));
+        app.update();
+        app.world_mut().write_message(ScoreChanged { score: 200 });
+        app.update();
+        assert_eq!(
+            *app.world().get::<Visibility>(toast).unwrap(),
+            Visibility::Hidden
+        );
+        app.world_mut().write_message(RestartIntent);
+        app.update();
+        app.world_mut().write_message(ScoreChanged { score: 201 });
+        app.update();
+        assert_eq!(
+            *app.world().get::<Visibility>(toast).unwrap(),
+            Visibility::Visible
+        );
+    }
 
     #[test]
     fn score_roll_retargets_without_jumping_and_finishes_at_exact_total() {

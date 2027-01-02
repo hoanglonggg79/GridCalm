@@ -98,6 +98,7 @@ mod tests {
             "hud.score",
             "hud.number",
             "hud.combo_mult",
+            "hud.record_broken",
             "hud.best",
             "hud.combo",
             "hud.hint",

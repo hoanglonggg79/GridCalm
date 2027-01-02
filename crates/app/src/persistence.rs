@@ -279,7 +279,11 @@ fn handle_combo_updated(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<C
 
 /// Game Over: tăng số ván đã chơi rồi ghi `scores.json`.
 /// `total_lines` và `best_combo` đã được tích luỹ qua các message trong ván.
-fn handle_game_over(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<GameOverEv>) {
+fn handle_game_over(
+    mut scores: ResMut<ScoresRes>,
+    mut msgs: MessageReader<GameOverEv>,
+    auth: Option<Res<crate::auth::Auth>>,
+) {
     let mut changed = false;
     for _msg in msgs.read() {
         scores.scores.stats.games_played = scores.scores.stats.games_played.saturating_add(1);
@@ -287,6 +291,11 @@ fn handle_game_over(mut scores: ResMut<ScoresRes>, mut msgs: MessageReader<GameO
     }
     if changed {
         let _ = save_scores(&data_dir(), &scores.scores);
+        if scores.new_best() {
+            if let Some(auth) = auth {
+                auth.submit_best(scores.scores.classic_best);
+            }
+        }
     }
 }
 
