@@ -43,6 +43,7 @@ pub struct User {
 }
 
 enum Action {
+    SubmitBest(u32),
     Login(Provider),
     Link(Provider),
     Cancel,
@@ -70,6 +71,13 @@ pub struct Auth {
     events: Option<Mutex<mpsc::Receiver<Update>>>,
 }
 impl Auth {
+    pub fn submit_best(&self, score: u32) {
+        if self.user.is_some() && !self.waiting() {
+            if let Some(commands) = &self.commands {
+                let _ = commands.send(Action::SubmitBest(score));
+            }
+        }
+    }
     pub fn waiting(&self) -> bool {
         matches!(self.view, View::Busy | View::Pairing(_) | View::Cancelling)
     }
@@ -264,6 +272,16 @@ fn run_worker(
     loop {
         let mut cancelled = false;
         let view = match action {
+            Action::SubmitBest(score) => {
+                if let Some(value) = token.as_deref() {
+                    if !submit_best(&agent, value, score) {
+                        warn!("Không thể đồng bộ kỷ lục lên máy chủ; điểm vẫn được lưu trên máy.");
+                    }
+                }
+                let Ok(next) = inbox.recv() else { break };
+                action = next;
+                continue;
+            }
             Action::Check => {
                 recent_login = false;
                 profile(&agent, &mut token, &mut user, saved)
@@ -346,6 +364,22 @@ fn run_worker(
         action = next;
     }
 }
+fn submit_best(agent: &ureq::Agent, token: &str, score: u32) -> bool {
+    // MAX on the server makes retries safe, including a lost success response.
+    for _ in 0..3 {
+        match agent
+            .post(format!("{API}/scores/classic"))
+            .header("Authorization", format!("Bearer {token}"))
+            .send_json(serde_json::json!({"score": score}))
+        {
+            Ok(response) if response.status().as_u16() == 200 => return true,
+            Ok(response) if response.status().is_client_error() => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 fn settle_pairing(
     agent: &ureq::Agent,
     pending: &mut Option<Pending>,
@@ -558,6 +592,37 @@ mod tests {
         middleware::MiddlewareNext,
     };
     static CANCELS: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn score_upload_retries_transient_failures_and_stops_on_unauthorized() {
+        use std::sync::Arc;
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let seen = attempts.clone();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .middleware(move |req: Request<SendBody>, _: MiddlewareNext| {
+                assert_eq!(req.uri().path(), "/scores/classic");
+                assert_eq!(req.headers()["authorization"], "Bearer original");
+                let attempt = seen.fetch_add(1, Ordering::SeqCst);
+                Ok(Response::builder()
+                    .status(if attempt == 0 { 503 } else { 200 })
+                    .body(Body::builder().data("{\"classic_best\":321}"))
+                    .unwrap())
+            })
+            .build()
+            .into();
+        assert!(submit_best(&agent, "original", 321));
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .middleware(|_: Request<SendBody>, _: MiddlewareNext| {
+                Ok(Response::builder()
+                    .status(401)
+                    .body(Body::builder().data("{}"))
+                    .unwrap())
+            })
+            .build()
+            .into();
+        assert!(!submit_best(&agent, "expired", 321));
+    }
     fn mock(req: Request<SendBody>, _: MiddlewareNext) -> Result<Response<Body>, ureq::Error> {
         let (status, body) = match req.uri().path() {
             "/auth/start" => {
